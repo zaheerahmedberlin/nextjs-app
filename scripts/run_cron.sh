@@ -2125,6 +2125,95 @@ with conn.cursor() as cur:
         print('|'.join(str(x) for x in row))
 "
     ;;
+  onboard-wietholt)
+    # One-off vendor onboarding — Wietholt DE (AWIN merchant 116069), a
+    # 35,379-product German B2B Bürobedarf/Betriebsausstattung wholesaler
+    # (office supplies, furniture, workwear, cleaning, catering, warehouse
+    # gear — resells Soennecken-brand consumables). Per explicit user
+    # request. Creates one new top-level category ("Büro- &
+    # Betriebsausstattung") with 9 subcategories for genuine gaps, reusing
+    # 11 existing categories (Toner & Tinte, Arbeitskleidung &
+    # Arbeitsschutz, Handwerkzeug, Tastatur & Maus, Batterien, Verbands-
+    # material & Erste Hilfe, Basteln & Kreativbedarf, Kabel & Adapter,
+    # Leuchten, Taschen & Koffer, Aufbewahrung, Schmerzen &
+    # Bewegungsapparat) for product types that overlap with what's already
+    # there. Idempotent (ON CONFLICT on slug), safe to re-run. Category ids
+    # are printed so guess_wietholt_category() can be written against the
+    # real ids in a follow-up commit, then the scoped import run below
+    # populates products using it. Remove this case once confirmed.
+    ./scripts/.venv/bin/python3 -c "
+import os, psycopg2
+conn = psycopg2.connect(os.environ['DATABASE_URL'])
+conn.autocommit = True
+cur = conn.cursor()
+
+cur.execute('''
+    INSERT INTO categories (parent_id, slug, name, is_active)
+    VALUES (NULL, 'buero-betriebsausstattung', 'Büro- & Betriebsausstattung', TRUE)
+    ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name, is_active = TRUE
+    RETURNING id
+''')
+TOP_ID = cur.fetchone()[0]
+print(f'Büro- & Betriebsausstattung (top-level): {TOP_ID}')
+
+SUBCATS = [
+    ('buero-moebel-einrichten', 'Büromöbel & Einrichten'),
+    ('papier-schreibwaren', 'Papier & Schreibwaren'),
+    ('ordner-ablage-buero', 'Ordner & Ablage'),
+    ('praesentation-beschilderung', 'Präsentation & Beschilderung'),
+    ('lager-betriebsausstattung', 'Lager- & Betriebsausstattung'),
+    ('reinigung-hygiene', 'Reinigung & Hygiene'),
+    ('bewirtung-pausenraum', 'Bewirtung & Pausenraum'),
+    ('versand-verpackung', 'Versand & Verpackung'),
+    ('buerotechnik-zubehoer', 'Bürotechnik & Zubehör'),
+]
+for slug, name in SUBCATS:
+    cur.execute('''
+        INSERT INTO categories (parent_id, slug, name, is_active)
+        VALUES (%s, %s, %s, TRUE)
+        ON CONFLICT (slug) DO UPDATE SET parent_id = EXCLUDED.parent_id, name = EXCLUDED.name, is_active = TRUE
+        RETURNING id
+    ''', (TOP_ID, slug, name))
+    print(f'{name}: {cur.fetchone()[0]}')
+
+cur.execute('''
+    INSERT INTO vendors (name, slug, feed_url, awin_merchant_id, is_active)
+    VALUES (%s, %s, %s, %s, TRUE)
+    ON CONFLICT (slug) DO UPDATE SET feed_url = EXCLUDED.feed_url, awin_merchant_id = EXCLUDED.awin_merchant_id
+''', ('Wietholt DE', 'wietholt-de',
+      'https://productdata.awin.com/datafeed/download/apikey/{AWIN_FEED_APIKEY}/language/de/fid/110662/rid/0/hasEnhancedFeeds/0/columns/aw_deep_link,product_name,aw_product_id,merchant_product_id,merchant_image_url,description,merchant_category,search_price,merchant_name,merchant_id,category_name,category_id,aw_image_url,currency,store_price,delivery_cost,merchant_deep_link,language,last_updated,display_price,data_feed_id/format/csv/delimiter/%2C/compression/gzip/adultcontent/1/',
+      '116069'))
+print('vendor row upserted: Wietholt DE (wietholt-de, AWIN 116069)')
+"
+    ;;
+  wietholt-import)
+    # Scoped import run for Wietholt DE, using guess_wietholt_category()
+    # once it's written against the real category ids the onboard-wietholt
+    # case above printed. Remove this case once confirmed.
+    export VENDOR_FILTER="Wietholt DE"
+    exec ./scripts/.venv/bin/python3 scripts/import_awin_feeds.py
+    ;;
+  wietholt-check)
+    # Read-only — verify Wietholt DE's import landed with the expected
+    # category spread. Remove once confirmed.
+    exec ./scripts/.venv/bin/python3 -c "
+import os, psycopg2
+conn = psycopg2.connect(os.environ['DATABASE_URL'])
+with conn.cursor() as cur:
+    cur.execute('''SELECT COUNT(*) FROM products p JOIN vendors v ON v.id = p.vendor_id WHERE v.slug = 'wietholt-de' ''')
+    print(f'Total Wietholt DE products: {cur.fetchone()[0]}')
+    cur.execute('''
+        SELECT c.id, c.slug, c.name, COUNT(*) AS cnt
+        FROM products p JOIN vendors v ON v.id = p.vendor_id
+        LEFT JOIN categories c ON c.id = p.category_id
+        WHERE v.slug = 'wietholt-de'
+        GROUP BY c.id, c.slug, c.name ORDER BY cnt DESC
+    ''')
+    print('--- category breakdown ---')
+    for row in cur.fetchall():
+        print('|'.join(str(x) for x in row))
+"
+    ;;
   *)
     echo "Rejected: unknown job '${SSH_ORIGINAL_COMMAND:-<empty>}'" >&2
     exit 1
