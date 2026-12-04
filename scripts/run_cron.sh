@@ -44,6 +44,14 @@ case "${SSH_ORIGINAL_COMMAND:-}" in
   dead-links)
     exec ./scripts/.venv/bin/python3 scripts/check_dead_links.py
     ;;
+  backfill-prices)
+    # Recomputes category_price_stats (per-category p95/max price for the
+    # price-filter slider) across the whole tree. Not run automatically by
+    # the AWIN sync -- needed after any manual categorization change or
+    # new-category creation so the new/moved rows get real stats instead
+    # of staying NULL. Safe to re-run any time (idempotent upsert).
+    exec ./scripts/.venv/bin/python3 scripts/backfill_category_price_stats.py
+    ;;
   onboard-autofull)
     # One-off vendor onboarding — Autofull EU (AWIN merchant 125332), per
     # explicit user request. Idempotent insert (ON CONFLICT on slug, safe
