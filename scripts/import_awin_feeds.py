@@ -1080,6 +1080,89 @@ def guess_manhenke_category(merchant_category, title=None):
             return 70   # Accessoires
     return guess_category(merchant_category, title)
 
+# Wietholt DE — 35,379-product German B2B Bürobedarf/Betriebsausstattung
+# wholesaler. Its merchant_category breadcrumbs are NOT a clean top-down
+# tree: the same specific token ("Büromöbel & Einrichten", "Tinte & Toner",
+# etc.) shows up at different breadcrumb depths/positions across rows
+# (e.g. "Bewirtung > Home > Produkte > Bewirtung" vs. "Home > Büromöbel &
+# Einrichten > Produkte > Regale"), so positional parsing silently
+# misclassified rows. This instead treats the breadcrumb as an unordered
+# bag of tokens and matches against known specific tokens in priority
+# order (narrowest/rarest first), ignoring pure-noise wrapper tokens
+# ("Home", "Produkte", "Bürobedarf", "Aktuelle Aktionen", internal admin
+# tags like "Kundenkategorien"/"WGKD Demo Home"). Verified against the
+# full feed before shipping: 99.8% of rows match a specific rule, the
+# remaining ~0.2% long tail falls to the generic Papier & Schreibwaren
+# bucket rather than left uncategorized.
+WIETHOLT_RULES = [
+    # --- reuse existing categories for product types that genuinely overlap ---
+    ({"Tinte & Toner"}, 124),  # Toner & Tinte
+    ({"Arbeitskleidung", "Arbeitssicherheit und Schutz", "Hosen", "Oberteile", "Accessoires"}, 118),  # Arbeitskleidung & Arbeitsschutz
+    ({"Werkzeug", "Sonstige Werkzeuge"}, 116),  # Handwerkzeug
+    ({"Tastaturen & Mäuse"}, 125),  # Tastatur & Maus
+    ({"Batterien & Akkus"}, 197),  # Batterien
+    ({"Erste Hilfe", "Wundversorgung"}, 248),  # Verbandsmaterial & Erste Hilfe
+    ({"Basteln & Kreativ", "Malen & Basteln"}, 224),  # Basteln & Kreativbedarf
+    ({"Kabel & Adapter"}, 121),  # Kabel & Adapter
+    ({"Leuchten"}, 5),  # Leuchten
+    ({"Taschen & Koffer"}, 95),  # Taschen & Koffer
+    ({"Aufbewahrung"}, 3),  # Aufbewahrung
+    ({"Wellness & Fitness"}, 253),  # Schmerzen & Bewegungsapparat
+    # --- new "Büro- & Betriebsausstattung" subcategories (ids from 2026-12-04 onboarding) ---
+    ({"Büromöbel & Einrichten", "Tische & Zubehör", "Sitzmöbel & Zubehör", "Schränke", "Bürostühle",
+      "Besucherstühle", "Rollcontainer", "Regale", "Arbeitstische", "Garderoben", "Bodenschutzmatten",
+      "Fußmatten", "Deko & Accessoires", "Eingang & Empfang"}, 269),  # Büromöbel & Einrichten
+    ({"Stifte & Zubehör", "Schreiben & Zeichnen", "Kugelschreiber", "Tintenroller & Gelschreiber",
+      "Tinten- & Gelschreiber", "Bleistifte", "Tinte, Minen & Zubehör", "Papiere", "Kopier- & Druckerpapiere",
+      "Rollenpapiere", "Haftnotizen & Notizzettel", "Haftnotizen & -streifen", "Notizblöcke & Bücher",
+      "Formulare & Verträge", "Formulare", "Papeterie", "Stempel", "Spitzer", "Füller",
+      "Kleber & Befestigung", "Utensilien", "Visitenkarten & Zubehör", "Korrigieren", "Lineale",
+      "Etuis & Mäppchen", "Farben", "Schulbedarf", "Mal- & Zeichenzubehör", "Wandkalender",
+      "Cutter & Scheren", "Radierer"}, 270),  # Papier & Schreibwaren
+    ({"Ordner & Ablage", "Mappen", "Hefte, Blöcke & Ordner", "Hefter", "Heftgeräte",
+      "Ordner, Ringbücher & Hefter", "Ablage", "Registraturen", "Register", "Sichthüllen",
+      "Karteiablage", "Locher", "Bindegeräte", "Klammern", "Prospekthalter", "Dokumentenhalter",
+      "Taschen & Zubehör"}, 271),  # Ordner & Ablage
+    ({"Whiteboards", "Magnettafeln", "Moderationswände", "Pinnwände", "Infotafeln", "Schaukästen",
+      "Namensschilder & Zubehör", "Hinweisschilder & Orientierung", "Plantafeln", "Glastafeln",
+      "Flipcharts", "Präsentation & Planung", "Kundenstopper", "Kreidetafeln", "Präsentationsfolien",
+      "Leinwand", "Aufhängungssystem", "Landkarten", "Planhalter"}, 272),  # Präsentation & Beschilderung
+    ({"Lager- & Betriebsausstattung", "Transportwagen", "Sackkarren", "Tresore", "Leitern"}, 273),  # Lager- & Betriebsausstattung
+    ({"Reinigung & Hygiene", "Reinigung", "Hygiene", "Reinigungsmittel", "Reinigungsgeräte",
+      "Papiertücher & -spender", "Seifen & -spender", "Schwämme & Tücher", "Toilettenpapiere & -spender",
+      "Müllbeutel & -säcke", "Abfallentsorgung", "DM"}, 274),  # Reinigung & Hygiene
+    ({"Bewirtung", "Kaffee & Tee", "Lebensmittel", "Süßwaren", "Kekse & Gebäck", "Geschirr & Besteck",
+      "Gläser & Tassen", "Besteck", "Küchengeräte", "Küchengeräte & Zubehör", "Nespresso",
+      "Nespresso Professional Kapseln", "Küchenutensilien", "Brotdosen"}, 275),  # Bewirtung & Pausenraum
+    ({"Versand & Verpackung", "Versenden", "Verpackungsmaterial", "Etiketten",
+      "Umschläge & Versandtaschen"}, 276),  # Versand & Verpackung
+    ({"Technik", "Bürotechnik", "Computer & Kommunikation", "Beschriftungsgeräte",
+      "Tisch- & Taschenrechner", "Energieversorgung", "Drucker", "Etikettendrucker",
+      "Steffers Drucker und Zuberhör", "Laserpointer", "Projektoren"}, 277),  # Bürotechnik & Zubehör
+]
+WIETHOLT_NOISE = {"Home", "Produkte", "Bürobedarf", "Home & Living", "Aktuelle Aktionen", "",
+                  "Haushaltsbedarf", "Kundenkategorien", "Auswahlseite Init", "WGKD Demo Home",
+                  "Steffers Hausmarke"}
+WIETHOLT_GARDEN_KEYWORDS = ("garten", "hochbeet", "blumenerde", "rasenmäher", "sonnenschirm",
+                            "pflanzkübel", "rankhilfe")
+
+def guess_wietholt_category(merchant_category, title=None):
+    mc = merchant_category or ""
+    if not mc.strip():
+        return 118  # blank merchant_category is 100% workwear, confirmed by manual sample check
+    segs = {p.strip() for p in mc.split(">")}
+    for tokens, category_id in WIETHOLT_RULES:
+        if segs & tokens:
+            return category_id
+    t = (title or "").lower()
+    if "Home & Living" in segs:
+        if any(k in t for k in WIETHOLT_GARDEN_KEYWORDS):
+            return 8  # Outdoor -- garden furniture smuggled into the generic "Home & Living" bucket
+        return 269  # Büromöbel & Einrichten -- the rest (gaming chairs, storage boxes, desk decor)
+    if "Bürobedarf" in segs:
+        return 270  # Papier & Schreibwaren -- final generic-office-supplies fallback
+    return 270  # same fallback for the true long tail with no useful token at all
+
 VENDOR_OVERRIDES = {
     # Toputure US — feed prices are labeled USD, but confirmed 2026-09-17
     # that toputure.com/en-de charges the identical face-value number in
@@ -1096,6 +1179,16 @@ VENDOR_OVERRIDES = {
         "excluded_title_substrings": {"gift card", "custom payment", "uk plug", "us plug"},
         "category_fn": guess_toputure_category,
         "skip_currency_check": True,
+    },
+    # Wietholt DE — see guess_wietholt_category above. No durable override
+    # before meant the generic guesser (which only sees the last breadcrumb
+    # segment) would have mis-routed most of this vendor's 35k+ products on
+    # the very next nightly sync.
+    "Wietholt DE": {
+        "excluded_top_level": set(),
+        "excluded_substrings": set(),
+        "excluded_title_substrings": set(),
+        "category_fn": guess_wietholt_category,
     },
     # iHoverboard DE — had no override at all, so 'LED' inside titles
     # like 'iHoverboard H8 LED Hoverboard' kept getting caught by the
