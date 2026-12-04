@@ -1408,6 +1408,17 @@ def parse_row(row, is_darwin, url_field="aw_deep_link", category_field="merchant
 
 def import_vendor(cur, vendor_id, vendor_name, feed_url):
     print(f"  Downloading feed for {vendor_name}...")
+    # Vendors onboarded after 2026-12 store a {AWIN_FEED_APIKEY} placeholder
+    # instead of the real apikey, so the account-wide AWIN datafeed key never
+    # ends up in a git-tracked file or the (public) repo's commit history.
+    # Older vendors still have the literal key baked into their stored
+    # feed_url -- left as-is for now, not retroactively changed here.
+    if "{AWIN_FEED_APIKEY}" in feed_url:
+        apikey = os.environ.get("AWIN_FEED_APIKEY")
+        if not apikey:
+            print("  ERROR: feed_url needs AWIN_FEED_APIKEY but it's not set")
+            return 0
+        feed_url = feed_url.replace("{AWIN_FEED_APIKEY}", apikey)
     try:
         req = urllib.request.Request(feed_url, headers={"User-Agent": "Mozilla/5.0"})
         with urllib.request.urlopen(req, timeout=60) as resp:
