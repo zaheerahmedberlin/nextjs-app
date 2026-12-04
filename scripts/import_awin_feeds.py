@@ -1499,6 +1499,39 @@ def parse_row(row, is_darwin, url_field="aw_deep_link", category_field="merchant
     return {"title": title, "url": url, "price": price, "image": image,
             "category_text": category_text, "description": desc}
 
+# Pilot for the offer comparison: store the EAN for the shops whose catalogues
+# overlap most, so the same product can later be matched across shops.
+EAN_VENDORS = {"0815 DE", "Contorion DE", "Wietholt DE"}
+
+
+def with_ean_columns(feed_url):
+    """Ask AWIN for the EAN columns too -- stored feed URLs don't list them."""
+    m = re.search(r"/columns/([^/]+)/", feed_url)
+    if not m:
+        return feed_url
+    cols = m.group(1).split(",")
+    cols += [c for c in ("ean", "product_GTIN") if c not in cols]
+    return feed_url[:m.start(1)] + ",".join(cols) + feed_url[m.end(1):]
+
+
+def normalize_ean(value):
+    """Return a checksum-valid EAN (13 digits, or 14 for a true GTIN-14),
+    else None. A wrong EAN would put two different products side by side."""
+    v = (value or "").strip()
+    if not re.fullmatch(r"[0-9]{8,14}", v) or int(v) == 0:
+        return None
+    d = v.zfill(14)
+    total = sum(int(c) * (3 if i % 2 == 0 else 1) for i, c in enumerate(d[:13]))
+    if (10 - total % 10) % 10 != int(d[13]):
+        return None
+    return d[1:] if d[0] == "0" else d
+
+
+def row_ean(row):
+    return (normalize_ean(row.get("ean")) or normalize_ean(row.get("product_GTIN"))
+            or normalize_ean(row.get("gtin")))
+
+
 def import_vendor(cur, vendor_id, vendor_name, feed_url):
     print(f"  Downloading feed for {vendor_name}...")
     # Vendors onboarded after 2026-12 store a {AWIN_FEED_APIKEY} placeholder
@@ -1512,6 +1545,9 @@ def import_vendor(cur, vendor_id, vendor_name, feed_url):
             print("  ERROR: feed_url needs AWIN_FEED_APIKEY but it's not set")
             return 0
         feed_url = feed_url.replace("{AWIN_FEED_APIKEY}", apikey)
+    want_ean = vendor_name in EAN_VENDORS
+    if want_ean:
+        feed_url = with_ean_columns(feed_url)
     try:
         req = urllib.request.Request(feed_url, headers={"User-Agent": "Mozilla/5.0"})
         with urllib.request.urlopen(req, timeout=60) as resp:
@@ -1582,7 +1618,8 @@ def import_vendor(cur, vendor_id, vendor_name, feed_url):
         else:
             category_id = guess_category(parsed["category_text"], title)
 
-        parsed_by_url[url] = (title, desc, image, price, category_id)
+        ean = row_ean(row) if want_ean else None
+        parsed_by_url[url] = (title, desc, image, price, category_id, ean)
 
     # One round-trip for every existing row instead of one SELECT per feed
     # row — this (plus batching the writes below) is the whole fix: ~24,000
@@ -1592,33 +1629,33 @@ def import_vendor(cur, vendor_id, vendor_name, feed_url):
     cur.execute("SELECT url, id FROM products WHERE vendor_id = %s", (vendor_id,))
     existing_by_url = dict(cur.fetchall())
 
-    to_update = []  # (id, price, title, image, category_id, desc)
-    to_insert = []  # (title, desc, image, price, url, vendor_id, category_id, title, desc)
-    for url, (title, desc, image, price, category_id) in parsed_by_url.items():
+    to_update = []  # (id, price, title, image, category_id, desc, ean)
+    to_insert = []  # (title, desc, image, price, url, vendor_id, category_id, ean, title, desc)
+    for url, (title, desc, image, price, category_id, ean) in parsed_by_url.items():
         existing_id = existing_by_url.get(url)
         if existing_id:
-            to_update.append((existing_id, price, title, image, category_id, desc))
+            to_update.append((existing_id, price, title, image, category_id, desc, ean))
         else:
-            to_insert.append((title, desc, image, price, url, vendor_id, category_id, title, desc))
+            to_insert.append((title, desc, image, price, url, vendor_id, category_id, ean, title, desc))
 
     if to_update:
         execute_values(cur, """
             UPDATE products AS p SET
                 price = v.price, title = v.title, image = v.image, category_id = v.category_id,
-                description = v.descr,
+                description = v.descr, ean = COALESCE(v.ean, p.ean),
                 search_vector = to_tsvector('german', unaccent(coalesce(v.title,'')||' '||coalesce(v.descr,'')))
-            FROM (VALUES %s) AS v(id, price, title, image, category_id, descr)
+            FROM (VALUES %s) AS v(id, price, title, image, category_id, descr, ean)
             WHERE p.id = v.id
-        """, to_update, template="(%s,%s,%s,%s,%s,%s)", page_size=BATCH_SIZE)
+        """, to_update, template="(%s,%s,%s,%s,%s,%s,%s::text)", page_size=BATCH_SIZE)
         updated = len(to_update)
         cur.connection.commit()
 
     if to_insert:
         execute_values(cur, """
-            INSERT INTO products (title, description, image, price, url, vendor_id, category_id, in_stock, is_active, search_vector)
+            INSERT INTO products (title, description, image, price, url, vendor_id, category_id, ean, in_stock, is_active, search_vector)
             VALUES %s
         """, to_insert, template=(
-            "(%s,%s,%s,%s,%s,%s,%s,true,true,"
+            "(%s,%s,%s,%s,%s,%s,%s,%s,true,true,"
             "to_tsvector('german', unaccent(coalesce(%s,'')||' '||coalesce(%s,''))))"
         ), page_size=BATCH_SIZE)
         inserted = len(to_insert)

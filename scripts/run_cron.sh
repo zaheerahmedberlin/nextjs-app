@@ -52,6 +52,14 @@ case "${SSH_ORIGINAL_COMMAND:-}" in
     # of staying NULL. Safe to re-run any time (idempotent upsert).
     exec ./scripts/.venv/bin/python3 scripts/backfill_category_price_stats.py
     ;;
+  ean-report)
+    # Read-only: feed drift and shared EANs for the offer-comparison pilot.
+    exec ./scripts/.venv/bin/python3 scripts/ean_report.py
+    ;;
+  ean-backfill)
+    # Same, but also fills products.ean (nothing else).
+    exec ./scripts/.venv/bin/python3 scripts/ean_report.py --write-ean
+    ;;
   onboard-autofull)
     # One-off vendor onboarding — Autofull EU (AWIN merchant 125332), per
     # explicit user request. Idempotent insert (ON CONFLICT on slug, safe
