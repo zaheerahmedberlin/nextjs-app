@@ -102,8 +102,26 @@ jobs:
   # runs daily like the others: a bounded, reliable slice every day instead
   # of one unbounded sweep once a week, and the full catalog still cycles
   # through completely every couple of weeks.
-  dead-link-check:
+  # 0815 DE and Contorion DE were imported once by hand and have no feed_url,
+  # so the jobs above never refresh them. Updates price, availability and EAN
+  # only. Chained like the rest so large jobs never overlap on the server.
+  refresh-manual-vendors:
     needs: sync-shopify-vendors
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Refresh prices of hand-imported vendors on server
+        env:
+          SSH_KEY: ${{ secrets.NETCUP_SSH_KEY }}
+          HOST: ${{ secrets.NETCUP_HOST }}
+        run: |
+          echo "$SSH_KEY" > key.pem && chmod 600 key.pem
+          ssh -i key.pem -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 -o ServerAliveCountMax=10 deploy@$HOST "refresh-manual"
+
+  dead-link-check:
+    needs: refresh-manual-vendors
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 60

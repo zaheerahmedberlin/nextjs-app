@@ -60,7 +60,7 @@ export async function GET(request) {
       SELECT title, category, price, image
       FROM products
       WHERE search_vector @@ to_tsquery('german', unaccent($1))
-        AND is_active = TRUE
+        AND is_active = TRUE AND in_stock = TRUE
       ORDER BY ts_rank(search_vector, to_tsquery('german', unaccent($1))) DESC
       LIMIT 8
     `, [tsQuery]);
