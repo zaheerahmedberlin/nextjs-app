@@ -3,6 +3,7 @@
 import Link from "next/link";
 import PriceDisplay from "@/components/PriceDisplay";
 import ProductImage from "@/components/ProductImage";
+import { priceTrend } from "@/lib/priceTrend";
 import { buildAffiliateUrl } from "@/lib/affiliate";
 import { safeJsonLd } from "@/lib/jsonLd";
 
@@ -35,7 +36,7 @@ function ProductSchema({ product }) {
   );
 }
 
-// onOpenProduct is currently unused here (2026-08-09: "Preis prüfen" now
+// onOpenProduct is currently unused here (2026-08-09: the offer button now
 // links straight to the vendor instead of opening the price-history modal,
 // to cut a click out of the affiliate conversion path) — kept wired through
 // from HomeClient rather than removed, so reverting to the modal is a
@@ -74,13 +75,13 @@ export default function ProductGrid({ products, onOpenProduct, onBuy, formatPric
                 <div style={{ opacity: product.in_stock ? 1 : 0.5 }}>
                   <ProductImage src={product.image} alt={`${product.title} – Preisvergleich`} height={150} priority={index === 0} />
                 </div>
-                {/* ── Günstigster Preis badge ── */}
-                {product.price_30d_min != null && parseFloat(product.price) <= parseFloat(product.price_30d_min) && (
+                {/* ── 30-day-low badge: only after a real price drop ── */}
+                {priceTrend(product.price, product.price_30d_min, product.price_30d_max) === "low" && (
                   <span
                     className="badge position-absolute top-0 start-0 m-1"
                     style={{ background: "#2d7a3a", color: "#fff", fontSize: "0.65rem", borderRadius: 4 }}
                   >
-                    ↓ Günstigster Preis
+                    ↓ 30-Tage-Tief
                   </span>
                 )}
                 {/* ── Neu badge: added after launch date AND within 7 days ── */}
@@ -133,7 +134,7 @@ export default function ProductGrid({ products, onOpenProduct, onBuy, formatPric
               </div>
 
               <div className="card-body p-2 d-flex flex-column justify-content-between">
-                <h3 className="h6 text-truncate mb-1" title={product.title} itemProp="name">
+                <h3 className="h6 card-title-clamp mb-1" title={product.title} itemProp="name">
                   <Link href={`/produkt/${product.id}`} className="text-decoration-none text-dark" onClick={(e) => e.stopPropagation()}>
                     {product.title}
                   </Link>
@@ -149,13 +150,6 @@ export default function ProductGrid({ products, onOpenProduct, onBuy, formatPric
                 <div>
                   <PriceDisplay price={product.price} oldPrice={product.old_price} size="sm" />
                 </div>
-
-                {/* ── Stock status indicator ── */}
-                <p className="mb-1" style={{ fontSize: "0.72rem" }}>
-                  <span className="badge" style={{ background: "var(--pg-orange)", color: "#fff", fontWeight: 600, fontSize: "0.68rem", borderRadius: 20, padding: "2px 8px" }}>
-                    Preis prüfen →
-                  </span>
-                </p>
 
                 {/* ── Activation schedule display ── */}
                 {product.active_from && (
@@ -185,11 +179,11 @@ export default function ProductGrid({ products, onOpenProduct, onBuy, formatPric
                       target="_blank"
                       rel="noopener sponsored"
                       onClick={(e) => { e.stopPropagation(); onBuy && onBuy(product); }}
-                      className="btn btn-sm btn-outline-secondary flex-grow-1"
+                      className="btn btn-sm btn-offer flex-grow-1"
                       aria-label={`${product.title} beim Händler ansehen – ${formatPrice(product.price)}`}
                       style={{ fontSize: "0.72rem" }}
                     >
-                      Preis prüfen
+                      Zum Angebot →
                     </a>
                   ) : (
                     <button
@@ -203,7 +197,7 @@ export default function ProductGrid({ products, onOpenProduct, onBuy, formatPric
                   )}
                   <Link
                     href={`/produkt/${product.id}`}
-                    className="btn btn-sm"
+                    className="btn btn-sm flex-grow-1"
                     style={{ background: "#1A3A6B", color: "#fff", fontSize: "0.72rem" }}
                     title="Preisverlauf ansehen"
                     onClick={(e) => e.stopPropagation()}

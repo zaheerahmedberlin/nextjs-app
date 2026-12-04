@@ -31,6 +31,8 @@ export default function Navbar({ isNavbarShrink = true, searchQuery, setSearchQu
     }
   };
 
+  // Loaded here for the pages that use Bootstrap's JS widgets (e.g. the
+  // mobile filter offcanvas on the homepage).
   useEffect(() => {
     import("bootstrap/dist/js/bootstrap.bundle.min.js");
   }, []);
@@ -44,32 +46,16 @@ export default function Navbar({ isNavbarShrink = true, searchQuery, setSearchQu
       {/* In Vue: :class="{ 'navbar-shrink': isNavbarShrink }"
           In React: template literals to conditionally add a class */}
 
-      <div className="container-fluid px-3">
+      <div className="container-fluid px-3 flex-nowrap gap-2">
         {/* Brand / Logo */}
-        <a className="navbar-brand d-flex align-items-center" href="/">
-          <img src="/preisgucken_logo.svg" alt="Preisgucken.de Logo" className="me-2 logo-img" style={{ height: "80px", width: "auto" }} />
+        <a className="navbar-brand d-flex align-items-center me-0 flex-shrink-0" href="/">
+          <img src="/preisgucken_logo.svg" alt="Preisgucken.de Logo" className="logo-img" />
         </a>
 
-        {/* Mobile toggle button — only shown once the collapsed search form
-            is actually visible (isNavbarShrink). On the homepage before
-            scrolling, the form stays hidden (the hero has its own visible
-            search bar), so showing the toggler there would open an empty
-            panel with nothing in it. */}
-        {isNavbarShrink && (
-          <button
-            className="navbar-toggler"
-            type="button"
-            data-bs-toggle="collapse"
-            data-bs-target="#navbarNav"
-            aria-controls="navbarNav"
-            aria-expanded="false"
-            aria-label="Toggle navigation"
-          >
-            <span className="navbar-toggler-icon"></span>
-          </button>
-        )}
-
-        <div className="collapse navbar-collapse" id="navbarNav">
+        {/* The search stays inline at every width (no collapse menu: the form
+            was its only content), so it is always one tap away while
+            scrolling. Hidden on the homepage until the hero search, which is
+            visible there first, has scrolled away. */}
           <form
             className="d-flex header-search align-items-center ms-auto"
             style={{ visibility: isNavbarShrink ? "visible" : "hidden", opacity: isNavbarShrink ? 1 : 0, transition: "opacity 0.2s" }}
@@ -85,11 +71,11 @@ export default function Navbar({ isNavbarShrink = true, searchQuery, setSearchQu
             <button
               className="btn btn-outline-primary"
               type="submit"
+              aria-label="Suchen"
             >
               <i className="bi bi-search"></i>
             </button>
           </form>
-        </div>
       </div>
     </nav>
   );

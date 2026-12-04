@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 
-export default function DealAlertBanner({ searchQuery, categorySlug, maxPrice }) {
+export default function DealAlertBanner({ searchQuery, categorySlug, categoryName, maxPrice }) {
   const [email, setEmail]   = useState("");
   const [status, setStatus] = useState(null); // null | "loading" | "success" | "error"
   const [message, setMessage] = useState("");
@@ -30,11 +30,11 @@ export default function DealAlertBanner({ searchQuery, categorySlug, maxPrice })
 
   const label = searchQuery
     ? `„${searchQuery}"`
-    : categorySlug;
+    : categoryName || categorySlug;
 
   return (
     <div
-      className="rounded-3 p-3 mb-3 d-flex flex-wrap align-items-center gap-3"
+      className="rounded-3 p-3 my-3 d-flex flex-wrap align-items-center gap-3"
       style={{ background: "var(--pg-blue-light)", border: "1px solid var(--pg-blue-light)" }}
     >
       <div className="flex-grow-1">

@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { query } from "@/lib/db";
+import { priceTrend } from "@/lib/priceTrend";
 import PriceDisplay from "@/components/PriceDisplay";
 import PriceHistoryChart from "@/components/PriceHistoryChart";
 import PriceAlarmFormClient from "@/components/PriceAlarmFormClient";
@@ -90,7 +91,15 @@ async function getProduct(id) {
                AND (SELECT COUNT(*) FROM price_history ph2
                     WHERE ph2.product_id = p.id
                       AND ph2.recorded_at >= CURRENT_DATE - INTERVAL '30 days') >= 7
-            ) AS price_30d_min
+            ) AS price_30d_min,
+            (SELECT MAX(ph.price) FROM price_history ph
+             WHERE ph.product_id = p.id
+               AND ph.recorded_at >= CURRENT_DATE - INTERVAL '30 days'
+               AND ph.recorded_at < CURRENT_DATE
+               AND (SELECT COUNT(*) FROM price_history ph2
+                    WHERE ph2.product_id = p.id
+                      AND ph2.recorded_at >= CURRENT_DATE - INTERVAL '30 days') >= 7
+            ) AS price_30d_max
      FROM products p
      LEFT JOIN vendors v ON v.id = p.vendor_id
      LEFT JOIN categories c ON c.id = p.category_id
@@ -111,9 +120,7 @@ export default async function ProductDetailPage({ params }) {
   const product = await getProduct(id);
   if (!product) notFound();
 
-  const isLowest =
-    product.price_30d_min != null &&
-    parseFloat(product.price) <= parseFloat(product.price_30d_min);
+  const trend = priceTrend(product.price, product.price_30d_min, product.price_30d_max);
 
   const productSchema = {
     "@context": "https://schema.org",
@@ -215,9 +222,14 @@ export default async function ProductDetailPage({ params }) {
 
             <h1 className="h4 fw-bold mb-2" style={{ color: "#1A3A6B" }}>{product.title}</h1>
 
-            {isLowest && (
+            {trend === "low" && (
               <span className="badge mb-2" style={{ background: "#2d7a3a", color: "#fff", fontSize: "0.75rem" }}>
-                ↓ Günstigster Preis – 30-Tage-Tief
+                ↓ 30-Tage-Tief
+              </span>
+            )}
+            {trend === "stable" && (
+              <span className="badge mb-2 bg-light text-secondary border" style={{ fontSize: "0.75rem" }}>
+                Preis zuletzt stabil
               </span>
             )}
 
