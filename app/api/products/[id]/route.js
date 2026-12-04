@@ -22,7 +22,15 @@ export async function GET(request, { params }) {
                  AND (SELECT COUNT(*) FROM price_history ph2
                       WHERE ph2.product_id = p.id
                         AND ph2.recorded_at >= CURRENT_DATE - INTERVAL '30 days') >= 7
-              ) AS price_30d_min
+              ) AS price_30d_min,
+              (SELECT MAX(ph.price) FROM price_history ph
+               WHERE ph.product_id = p.id
+                 AND ph.recorded_at >= CURRENT_DATE - INTERVAL '30 days'
+                 AND ph.recorded_at < CURRENT_DATE
+                 AND (SELECT COUNT(*) FROM price_history ph2
+                      WHERE ph2.product_id = p.id
+                        AND ph2.recorded_at >= CURRENT_DATE - INTERVAL '30 days') >= 7
+              ) AS price_30d_max
        FROM products p
        LEFT JOIN vendors v ON v.id = p.vendor_id
        WHERE p.id = $1`,

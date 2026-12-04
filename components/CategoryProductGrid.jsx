@@ -129,15 +129,15 @@ export default function CategoryProductGrid({ slug, categoryName, initialProduct
                       height={150}
                       priority={i < 3}
                     />
-                    <div className="card-body p-2">
-                      <h3 className="h6 text-truncate mb-1" title={p.title}>{p.title}</h3>
+                    <div className="card-body p-2 d-flex flex-column">
+                      <h3 className="h6 card-title-clamp mb-1" title={p.title}>{p.title}</h3>
                       {p.vendor && <p className="small text-muted mb-1">{p.vendor}</p>}
                       <p className="fw-bold mb-1" style={{ color: "var(--pg-blue)" }}>
                         {fmtPrice(p.price)}
                       </p>
                       <a
                         href={`/produkt/${p.id}`}
-                        className="btn btn-sm btn-outline-secondary w-100"
+                        className="btn btn-sm btn-offer w-100 mt-auto"
                       >
                         Zum Angebot →
                       </a>

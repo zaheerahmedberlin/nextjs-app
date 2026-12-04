@@ -203,7 +203,7 @@ export default function Sidebar({
         <div className="card-header fw-bold">Preisfilter</div>
         <div className="card-body">
           <label htmlFor="priceRange" className="form-label d-flex justify-content-between">
-            <span className="small fw-semibold">Bis</span>
+            <span className="small fw-semibold">Höchstpreis</span>
             <span className="text-muted small">bis {formatPrice(defaultMaxPrice)} (höher? Zahl eingeben)</span>
           </label>
           <input

@@ -54,6 +54,13 @@ export function countdown(endDate) {
   return `Noch ${days}T ${hours}h`;
 }
 
+// Some feeds ship a generic "no photo" graphic as a normal image URL, so the
+// database filter for empty images can't catch it. Known ones are listed here
+// to keep them out of the curated homepage rows.
+const PLACEHOLDER_IMAGES = ["0815.eu/ms-nav/media/656818926.jpg"];
+const featured = (list = []) =>
+  list.filter((p) => !PLACEHOLDER_IMAGES.some((x) => p.image?.includes(x))).slice(0, 6);
+
 function buildItemListSchema(products) {
   return {
     "@context": "https://schema.org",
@@ -190,6 +197,8 @@ export default function HomeClient({ initialProducts = [], initialMaxPrice = 100
   // effect below to fetch immediately (no debounce) on the render that
   // follows, so a filtered deep link never flashes the unfiltered view.
   const pendingUrlFilter = useRef(false);
+  // Set when the visitor lands on /?q=… — see compactHeader below.
+  const [arrivedWithQuery, setArrivedWithQuery]         = useState(false);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const q = params.get("q") ?? "";
@@ -197,7 +206,7 @@ export default function HomeClient({ initialProducts = [], initialMaxPrice = 100
     const cats = cat ? cat.split(",").map((x) => x.trim()).filter(Boolean) : [];
     if (!q && cats.length === 0) return;
     pendingUrlFilter.current = true;
-    if (q) setSearchQuery(q);
+    if (q) { setSearchQuery(q); setArrivedWithQuery(true); }
     if (cats.length) setSelectedCategories(cats);
   }, []);
 
@@ -224,9 +233,9 @@ export default function HomeClient({ initialProducts = [], initialMaxPrice = 100
     // perVendorLimit=3 (not the usual 2) — only Acer DE and 0815 DE
     // currently sell in this category, so 2-per-vendor left the row at 4
     // items instead of 6, breaking the grid layout next to fuller sections.
-    fetch("/api/products?category=laptops,pcs&sort=priceAsc&limit=6&inStockOnly=true&minPrice=300&perVendorLimit=3")
+    fetch("/api/products?category=laptops,pcs&sort=priceAsc&limit=8&inStockOnly=true&minPrice=300&perVendorLimit=4")
       .then((r) => r.json())
-      .then((data) => setElektronikProducts(data.products || []))
+      .then((data) => setElektronikProducts(featured(data.products)))
       .catch(() => {});
 
     // minPrice raised to 200 (from the sitewide-default 15) — the two
@@ -386,6 +395,11 @@ export default function HomeClient({ initialProducts = [], initialMaxPrice = 100
     (maxPriceFilter === null || maxPriceFilter === defaultMaxPrice) &&
     !showOutOfStock && !showAllProducts;
 
+  // Listings skip the large hero and show the header search straight away.
+  // Deliberately not keyed on searchQuery: typing into the hero field would
+  // then remove the field mid-word.
+  const compactHeader = selectedCategories.length > 0 || arrivedWithQuery;
+
   async function loadProducts() {
     const params = new URLSearchParams({
       q:               searchQuery,
@@ -516,19 +530,21 @@ export default function HomeClient({ initialProducts = [], initialMaxPrice = 100
       )}
 
       <Navbar
-        isNavbarShrink={isNavbarShrink}
+        isNavbarShrink={isNavbarShrink || compactHeader}
         searchQuery={searchQuery}
         setSearchQuery={(v) => { setSearchQuery(v); resetPage(); }}
         setCurrentPage={setCurrentPage}
       />
 
-      <div style={{ maxHeight: isNavbarShrink ? "0" : "600px", overflow: "hidden", transition: "max-height 0.3s ease" }}>
-        <HeroSection
-          searchQuery={searchQuery}
-          setSearchQuery={(v) => { setSearchQuery(v); resetPage(); }}
-          setCurrentPage={setCurrentPage}
-        />
-      </div>
+      {!compactHeader && (
+        <div style={{ maxHeight: isNavbarShrink ? "0" : "600px", overflow: "hidden", transition: "max-height 0.3s ease" }}>
+          <HeroSection
+            searchQuery={searchQuery}
+            setSearchQuery={(v) => { setSearchQuery(v); resetPage(); }}
+            setCurrentPage={setCurrentPage}
+          />
+        </div>
+      )}
 
       <nav aria-label="breadcrumb" className="container-fluid px-3 pt-2">
         <ol className="breadcrumb mb-0 small" itemScope itemType="https://schema.org/BreadcrumbList">
@@ -646,12 +662,6 @@ export default function HomeClient({ initialProducts = [], initialMaxPrice = 100
                 </select>
               </div>
             </div>
-
-            <DealAlertBanner
-              searchQuery={searchQuery}
-              categorySlug={selectedCategories[0] ?? null}
-              maxPrice={maxPriceFilter !== defaultMaxPrice ? maxPriceFilter : null}
-            />
 
             {/* Filtered/search view: results grid goes right up top, same as always.
                 Default view (nobody has searched or filtered yet): the curated
@@ -802,6 +812,15 @@ export default function HomeClient({ initialProducts = [], initialMaxPrice = 100
             {!isDefaultView && (
               <Pagination currentPage={currentPage} pageCount={pageCount} setCurrentPage={setCurrentPage} />
             )}
+
+            {/* Below the results on purpose: above them it pushed the first
+                products off a phone screen. */}
+            <DealAlertBanner
+              searchQuery={searchQuery}
+              categorySlug={selectedCategories[0] ?? null}
+              categoryName={selectedCategories[0] ? slugToName(categories, selectedCategories[0]) : null}
+              maxPrice={maxPriceFilter !== defaultMaxPrice ? maxPriceFilter : null}
+            />
 
             <LastSeen onOpenProduct={openProduct} />
 
