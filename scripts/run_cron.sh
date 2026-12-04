@@ -2170,6 +2170,33 @@ with conn.cursor() as cur:
         print('|'.join(str(x) for x in row))
 "
     ;;
+  aliva-remove-all)
+    # Explicit user request -- remove all Aliva Apotheke DE products and
+    # the vendor row itself. Same idempotent pattern as manhenke-remove-all
+    # below: products deleted before the vendor row (products.vendor_id has
+    # no ON DELETE CASCADE), single transaction, explicit commit at the end.
+    exec ./scripts/.venv/bin/python3 -c "
+import os, psycopg2
+conn = psycopg2.connect(os.environ['DATABASE_URL'])
+with conn.cursor() as cur:
+    cur.execute('SELECT id FROM vendors WHERE name = %s', ('Aliva Apotheke DE',))
+    row = cur.fetchone()
+    if not row:
+        print('No vendor named Aliva Apotheke DE -- nothing to do')
+        conn.rollback()
+    else:
+        vendor_id = row[0]
+        cur.execute('SELECT COUNT(*) FROM products WHERE vendor_id = %s', (vendor_id,))
+        before = cur.fetchone()[0]
+        print(f'vendor_id={vendor_id}, products before delete={before}')
+        cur.execute('DELETE FROM products WHERE vendor_id = %s', (vendor_id,))
+        print(f'deleted {cur.rowcount} product rows')
+        cur.execute('DELETE FROM vendors WHERE id = %s', (vendor_id,))
+        print(f'deleted {cur.rowcount} vendor row')
+        conn.commit()
+        print('COMMITTED')
+"
+    ;;
   manhenke-remove-all)
     # Explicit user request -- remove all Manhenke DE products and the
     # vendor row itself, regardless of root cause for the inflated count.
