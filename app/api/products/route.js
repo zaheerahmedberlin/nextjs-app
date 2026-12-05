@@ -1,4 +1,5 @@
 // app/api/products/route.js
+import { trustedHistory } from "@/lib/staleHistory";
 import { query, paginate } from "@/lib/db";
 import { cacheGet, cacheSet } from "@/lib/redis";
 import { searchProducts } from "@/lib/elasticsearch";
@@ -278,18 +279,22 @@ export async function GET(request) {
           p.active_from, p.active_until, p.updated_at, p.created_at,
           (SELECT MIN(ph.price) FROM price_history ph
            WHERE ph.product_id = p.id
+             AND ${trustedHistory("ph")}
              AND ph.recorded_at >= CURRENT_DATE - INTERVAL '30 days'
              AND ph.recorded_at < CURRENT_DATE
              AND (SELECT COUNT(*) FROM price_history ph2
                   WHERE ph2.product_id = p.id
+                    AND ${trustedHistory("ph2")}
                     AND ph2.recorded_at >= CURRENT_DATE - INTERVAL '30 days') >= 7
           ) AS price_30d_min,
           (SELECT MAX(ph.price) FROM price_history ph
            WHERE ph.product_id = p.id
+             AND ${trustedHistory("ph")}
              AND ph.recorded_at >= CURRENT_DATE - INTERVAL '30 days'
              AND ph.recorded_at < CURRENT_DATE
              AND (SELECT COUNT(*) FROM price_history ph2
                   WHERE ph2.product_id = p.id
+                    AND ${trustedHistory("ph2")}
                     AND ph2.recorded_at >= CURRENT_DATE - INTERVAL '30 days') >= 7
           ) AS price_30d_max
         FROM products p
