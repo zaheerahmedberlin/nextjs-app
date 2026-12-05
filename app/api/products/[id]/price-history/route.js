@@ -1,3 +1,4 @@
+import { trustedHistory } from "@/lib/staleHistory";
 import { query } from "@/lib/db";
 import { NextResponse } from "next/server";
 
@@ -17,6 +18,7 @@ export async function GET(request, { params }) {
        FROM price_history
        WHERE product_id = $1
          AND recorded_at >= CURRENT_DATE - $2::int
+         AND ${trustedHistory("price_history")}
        ORDER BY recorded_at ASC`,
       [id, days]
     );
