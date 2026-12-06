@@ -2366,6 +2366,13 @@ with conn.cursor() as cur:
     export RETIRE_REPORT=1
     exec ./scripts/.venv/bin/python3 scripts/import_awin_feeds.py
     ;;
+  feed-missing-probe)
+    # Same read-only report, plus a random sample of 25 missing products per
+    # vendor requested on the shop's site (404/410 = gone, 2xx = still there).
+    export RETIRE_REPORT=1
+    export RETIRE_PROBE=25
+    exec ./scripts/.venv/bin/python3 scripts/import_awin_feeds.py
+    ;;
   feed-retire:*)
     # "feed-retire:<vendor name>": normal import of that ONE vendor, then its
     # products missing from the feed are marked out of stock (reversible).

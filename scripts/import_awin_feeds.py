@@ -1563,6 +1563,40 @@ def fetch_bytes(url, timeout=60, retries=2, waits=(10, 30)):
     raise last
 
 
+def probe_stale_sample(vendor_name, stale_urls, n):
+    """Evidence for the retire decision: request a random sample of the missing
+    products' pages (through the AWIN redirect, like check_dead_links.py) and
+    count what comes back. 404/410 = page is gone; 2xx = page still exists (it
+    may just be sold out); anything else = unclear."""
+    import random
+    import urllib.error
+    from concurrent.futures import ThreadPoolExecutor
+    sample = random.Random(42).sample(stale_urls, min(n, len(stale_urls)))
+    headers = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"}
+
+    def check(item):
+        _, url = item
+        for method in ("HEAD", "GET"):
+            try:
+                req = urllib.request.Request(url, headers=headers, method=method)
+                with urllib.request.urlopen(req, timeout=15) as r:
+                    return r.status
+            except urllib.error.HTTPError as e:
+                if method == "HEAD" and e.code in (403, 405, 501):
+                    continue  # some shops reject HEAD: ask again with GET
+                return e.code
+            except Exception:
+                return None
+        return None
+
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        codes = list(ex.map(check, sample))
+    gone = sum(c in (404, 410) for c in codes)
+    alive = sum(c is not None and 200 <= c < 300 for c in codes)
+    other = len(codes) - gone - alive
+    print(f"    probe of {len(codes)} missing products: {gone} gone (404/410), {alive} page still reachable (2xx), {other} other/unreachable")
+
+
 def find_stale(cur, vendor_id, vendor_name, parsed_by_url, row_limit):
     """Active in-stock products whose link is not among the rows this import
     accepts. Returns (ids to retire or None, note). Prints the counts.
@@ -1572,6 +1606,9 @@ def find_stale(cur, vendor_id, vendor_name, parsed_by_url, row_limit):
     cur.execute("SELECT id, url, title FROM products WHERE vendor_id = %s AND is_active AND in_stock", (vendor_id,))
     live = cur.fetchall()
     stale = [(i, t) for i, u, t in live if u not in parsed_by_url]
+    probe_n = int(os.environ.get("RETIRE_PROBE", "0") or 0)
+    if probe_n and stale:
+        probe_stale_sample(vendor_name, [(i, u) for i, u, t in live if u not in parsed_by_url], probe_n)
     matched = len(live) - len(stale)
     share = len(stale) / len(live) if live else 0.0
     print(f"  retire-check {vendor_name}: {len(live)} active in-stock, {matched} in the feed, "
