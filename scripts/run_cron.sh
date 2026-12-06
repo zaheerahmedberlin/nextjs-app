@@ -2335,6 +2335,13 @@ with conn.cursor() as cur:
     # Same, but writes the replacement URL once it was verified to download.
     exec ./scripts/.venv/bin/python3 scripts/fix_feed_urls.py --apply
     ;;
+  import-fixed-feeds)
+    # Scoped import of just the two vendors whose feed_url was repaired by
+    # fix-feed-urls-apply, so the result can be checked right away instead of
+    # waiting for the nightly sync. Same script and logic as the nightly run.
+    export VENDOR_FILTER="GERMENS DE,isinwheel.DE"
+    exec ./scripts/.venv/bin/python3 scripts/import_awin_feeds.py
+    ;;
   ean-index)
     # Offer comparison looks products up by EAN on every product page view.
     # Creates an index on products(ean) only if none exists yet (any index
