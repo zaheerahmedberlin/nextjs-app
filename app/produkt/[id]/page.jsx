@@ -5,6 +5,8 @@ import { query } from "@/lib/db";
 import { priceTrend } from "@/lib/priceTrend";
 import PriceDisplay from "@/components/PriceDisplay";
 import PriceHistoryChart from "@/components/PriceHistoryChart";
+import OtherOffers from "@/components/OtherOffers";
+import { getOtherOffers } from "@/lib/offers";
 import PriceAlarmFormClient from "@/components/PriceAlarmFormClient";
 import { buildAffiliateUrl } from "@/lib/affiliate";
 import { safeJsonLd } from "@/lib/jsonLd";
@@ -114,6 +116,30 @@ async function getProduct(id) {
   return result.rows[0] || null;
 }
 
+// With offers from other shops: AggregateOffer (low/high price + each offer).
+function aggregateOffer(product, others) {
+  const rows = [
+    ...(product.in_stock ? [{ vendor: product.vendor, price: product.price, url: product.url }] : []),
+    ...others,
+  ];
+  const prices = rows.map((r) => parseFloat(r.price));
+  return {
+    "@type": "AggregateOffer",
+    priceCurrency: "EUR",
+    lowPrice: Math.min(...prices),
+    highPrice: Math.max(...prices),
+    offerCount: rows.length,
+    offers: rows.map((r) => ({
+      "@type": "Offer",
+      price: r.price,
+      priceCurrency: "EUR",
+      availability: "https://schema.org/InStock",
+      url: r.url,
+      seller: { "@type": "Organization", name: r.vendor || "Händler" },
+    })),
+  };
+}
+
 function fmt(v) {
   return new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(v);
 }
@@ -126,6 +152,14 @@ export default async function ProductDetailPage({ params }) {
   if (!product) notFound();
 
   const trend = priceTrend(product.price, product.price_30d_min, product.price_30d_max);
+
+  // Same product (same EAN) at other shops. Never blocks the page.
+  let otherOffers = [];
+  try {
+    otherOffers = await getOtherOffers(product);
+  } catch (e) {
+    console.error("getOtherOffers failed", e.message);
+  }
 
   const productSchema = {
     "@context": "https://schema.org",
@@ -141,7 +175,7 @@ export default async function ProductDetailPage({ params }) {
     // eligibility. Already stored and shown to users (see the EAN line
     // further down this page) — just wasn't wired into the schema.
     gtin: product.ean || undefined,
-    offers: {
+    offers: otherOffers.length > 0 ? aggregateOffer(product, otherOffers) : {
       "@type": "Offer",
       price: product.price,
       priceCurrency: "EUR",
@@ -263,6 +297,9 @@ export default async function ProductDetailPage({ params }) {
             </p>
           </div>
         </div>
+
+        {/* Same product at other shops (matched by EAN) */}
+        <OtherOffers product={product} offers={otherOffers} />
 
         {/* Price History Chart */}
         <div className="mt-4" style={{ background: "#f8faff", borderRadius: 12, padding: "16px 20px" }}>
