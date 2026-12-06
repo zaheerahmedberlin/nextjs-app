@@ -35,7 +35,7 @@ import urllib.request
 
 import psycopg2
 
-from import_awin_feeds import flush_redis_cache
+from import_awin_feeds import fetch_bytes, flush_redis_cache
 
 DATABASE_URL = os.environ.get("RAILWAY_DATABASE_URL") or os.environ.get("DATABASE_URL")
 AWIN_AFFID = 2988023
@@ -108,9 +108,7 @@ def group_products(rows):
 def download_feed(feed_id, key):
     url = FEED_URL.format(key=key, fid=feed_id)
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=120) as resp:
-            raw = resp.read()
+        raw = fetch_bytes(url, timeout=120)
     except Exception as e:
         raise RuntimeError(f"feed {feed_id} download failed: {str(e).replace(key, '***')}") from None
     try:
