@@ -2335,6 +2335,14 @@ with conn.cursor() as cur:
     # Same, but writes the replacement URL once it was verified to download.
     exec ./scripts/.venv/bin/python3 scripts/fix_feed_urls.py --apply
     ;;
+  retire-missing-feeds)
+    # After import-fixed-feeds: report (read-only) which active in-stock
+    # products of GERMENS DE / isinwheel.DE are no longer in their feed.
+    exec ./scripts/.venv/bin/python3 scripts/fix_feed_urls.py --retire-missing
+    ;;
+  retire-missing-feeds-apply)
+    exec ./scripts/.venv/bin/python3 scripts/fix_feed_urls.py --retire-missing --apply
+    ;;
   import-fixed-feeds)
     # Scoped import of just the two vendors whose feed_url was repaired by
     # fix-feed-urls-apply, so the result can be checked right away instead of
