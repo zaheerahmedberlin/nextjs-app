@@ -107,10 +107,7 @@ jobs:
   # only. Chained like the rest so large jobs never overlap on the server.
   refresh-manual-vendors:
     needs: sync-shopify-vendors
-    # ON HOLD: the first run changes many live prices, and it is planned for
-    # Saturday evening 2026-12-05, run by hand (db_check_temp, job
-    # refresh-manual). Afterwards restore `if: always()` to run it nightly.
-    if: ${{ false }}
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
