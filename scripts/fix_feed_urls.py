@@ -29,6 +29,8 @@ import re
 import sys
 import urllib.request
 
+from psycopg2.extras import execute_values
+
 from import_awin_feeds import connect, flush_redis_cache
 
 VENDORS = ["GERMENS DE", "isinwheel.DE"]
@@ -140,13 +142,64 @@ def import_preview(cur, vid, rows, needs_stock):
     if needs_stock:
         print(f"  in stock in feed: {sum(feed.values())} of {len(feed)}")
     if stored and not matched:
-        print("  WARNING: no feed link matches a stored product - importing would create all-new rows "
-              "next to the old ones (duplicates)")
+        print("  WARNING: no feed link matches a stored product - a plain import would create all-new rows "
+              "next to the old ones (duplicates); the relink step below avoids that")
+
+
+def norm_title(t):
+    return re.sub(r"\s+", " ", (t or "").lower()).strip()
+
+
+def plan_relink(cur, vid, rows):
+    """AWIN re-created these feeds with all-new product ids, so no new link
+    matches a stored one and a plain import would add every product again next
+    to the old, stale copy. Pair products by exact title instead: when a title
+    occurs once in the feed, the lowest-id stored product with that title gets
+    the new link (-> the import then updates it in place; price history and
+    alerts keep their product id). Extra stored copies of the same title are
+    existing duplicates and are left for retire-missing."""
+    cur.execute("SELECT id, title, url FROM products WHERE vendor_id = %s AND is_active ORDER BY id", (vid,))
+    stored = {}
+    for pid, title, url in cur.fetchall():
+        stored.setdefault(norm_title(title), []).append((pid, url))
+    feed = {}
+    for r in rows:
+        feed.setdefault(norm_title(r.get("product_name")), []).append((r.get("aw_deep_link") or "").strip())
+    cur.execute("SELECT url FROM products WHERE vendor_id = %s", (vid,))
+    used = {u for (u,) in cur.fetchall()}
+    pairs = []
+    for t, links in feed.items():
+        if len(links) == 1 and links[0] and links[0] not in used and t in stored:
+            pairs.append((stored[t][0][0], links[0]))
+    return pairs
+
+
+def retire_missing(cur, vid, name, key, stored_url, apply):
+    """After a successful import: active, in-stock products whose link is not in
+    the vendor's current feed any more were not touched by the import and are
+    stale. Marks them out of stock (hidden from lists and search, page stays,
+    reversible); never deletes."""
+    ok, msg, rows = probe(stored_url, key)
+    if not ok:
+        print(f"  retire-missing skipped, feed does not download: {msg}")
+        return 0
+    links = {(r.get("aw_deep_link") or "").strip() for r in rows}
+    cur.execute("SELECT id, url, title FROM products WHERE vendor_id = %s AND is_active AND in_stock", (vid,))
+    stale = [(i, t) for i, u, t in cur.fetchall() if u not in links]
+    print(f"  retire-missing: {len(stale)} active in-stock products have a link that is not in the current feed")
+    for i, t in stale[:3]:
+        print(f"    e.g. id {i}: {t[:70]}")
+    if apply and stale:
+        cur.execute("UPDATE products SET in_stock = FALSE WHERE id = ANY(%s)", ([i for i, _ in stale],))
+        print(f"  marked {len(stale)} products out of stock")
+    return len(stale)
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--apply", action="store_true", help="write the repaired feed_url")
+    parser.add_argument("--apply", action="store_true", help="write the repaired feed_url (and relink matching products)")
+    parser.add_argument("--retire-missing", action="store_true",
+                        help="after the import: mark products no longer in the feed out of stock (with --apply: write)")
     args = parser.parse_args()
     key = os.environ.get("AWIN_FEED_APIKEY")
     if not key:
@@ -172,6 +225,9 @@ def main():
             print(f"  stored URL: {msg}")
             if ok:
                 print("  nothing to repair")
+                if args.retire_missing:
+                    retire_missing(cur, vid, name, key, stored, args.apply)
+                    conn.commit()
                 continue
 
             cands = [f for f in feeds if str(f.get("Advertiser ID")) == str(mid)] if mid else []
@@ -202,10 +258,21 @@ def main():
                 problems += 1
                 continue
             import_preview(cur, vid, new_rows, needs_stock)
+            pairs = plan_relink(cur, vid, new_rows)
+            print(f"  relink by title: {len(pairs)} stored products would get their new feed link "
+                  f"(then updated in place by the import instead of duplicated)")
             if args.apply:
+                # One transaction: relink + new feed_url, so a nightly import
+                # that starts right after can never see the new URL without
+                # the relinked products.
+                if pairs:
+                    execute_values(cur, """
+                        UPDATE products AS p SET url = v.url
+                        FROM (VALUES %s) AS v(id, url) WHERE p.id = v.id
+                    """, pairs, page_size=1000)
                 cur.execute("UPDATE vendors SET feed_url = %s WHERE id = %s", (new, vid))
                 conn.commit()
-                print("  UPDATED feed_url")
+                print(f"  RELINKED {len(pairs)} products, UPDATED feed_url")
                 fixed += 1
             else:
                 print("  report only (run with --apply to write)")
