@@ -2326,6 +2326,27 @@ with conn.cursor() as cur:
         print('|'.join(str(x) for x in row))
 "
     ;;
+  ean-index)
+    # Offer comparison looks products up by EAN on every product page view.
+    # Creates an index on products(ean) only if none exists yet (any index
+    # whose definition is on the ean column counts). CONCURRENTLY: does not
+    # lock the table, reads and writes keep working. Safe to re-run.
+    ./scripts/.venv/bin/python3 -c "
+import os, psycopg2
+conn = psycopg2.connect(os.environ['DATABASE_URL'])
+conn.autocommit = True
+with conn.cursor() as cur:
+    cur.execute(\"SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'products' AND indexdef ~ '\\\\(ean\\\\)'\")
+    rows = cur.fetchall()
+    if rows:
+        for r in rows:
+            print('exists:', r[0], '|', r[1])
+    else:
+        print('no index on products(ean) yet, creating (concurrently)...')
+        cur.execute('CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_products_ean ON products (ean) WHERE ean IS NOT NULL')
+        print('created idx_products_ean')
+"
+    ;;
   *)
     echo "Rejected: unknown job '${SSH_ORIGINAL_COMMAND:-<empty>}'" >&2
     exit 1
