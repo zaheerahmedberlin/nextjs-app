@@ -32,7 +32,7 @@ def connect():
     )
 
 
-RETRY_WAITS = [5, 20, 60, 120]  # seconds before retry 1..4 (429 / 5xx / network)
+RETRY_WAITS = [20, 60]  # seconds before retry 1..2 (429 / 5xx / network); 5 tries over 5 min never cleared a 429 in 2026-12
 
 
 def fetch_page_with_retry(req, page):
@@ -51,7 +51,7 @@ def fetch_page_with_retry(req, page):
             wait = RETRY_WAITS[attempt]
             retry_after = getattr(e, "headers", None) and e.headers.get("Retry-After")
             if retry_after and retry_after.isdigit():
-                wait = min(max(wait, int(retry_after)), 300)
+                wait = min(max(wait, int(retry_after)), 60)
             print(f"    page {page}: {e} — retry {attempt + 1}/{len(RETRY_WAITS)} in {wait}s")
             time.sleep(wait)
 

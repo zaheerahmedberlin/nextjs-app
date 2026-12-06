@@ -2343,6 +2343,10 @@ with conn.cursor() as cur:
   retire-missing-feeds-apply)
     exec ./scripts/.venv/bin/python3 scripts/fix_feed_urls.py --retire-missing --apply
     ;;
+  shopify-probe)
+    # Read-only diagnostic: what exactly does Shopify answer to this server?
+    exec ./scripts/.venv/bin/python3 scripts/shopify_probe.py
+    ;;
   import-fixed-feeds)
     # Scoped import of just the two vendors whose feed_url was repaired by
     # fix-feed-urls-apply, so the result can be checked right away instead of
