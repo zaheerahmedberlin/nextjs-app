@@ -2351,6 +2351,11 @@ with conn.cursor() as cur:
     # After the first real refresh: mark products no longer in the feed out of stock.
     exec ./scripts/.venv/bin/python3 scripts/refresh_shopify_vendors.py --retire-missing --apply
     ;;
+  tsarbomba-eur-prices)
+    # Reads {"products":[{"handle","price"}]} on stdin (fetched by a GitHub
+    # runner from the EU storefront) and applies the euro prices.
+    exec ./scripts/.venv/bin/python3 scripts/apply_eur_prices.py
+    ;;
   shopify-probe)
     # Read-only diagnostic: what exactly does Shopify answer to this server?
     exec ./scripts/.venv/bin/python3 scripts/shopify_probe.py

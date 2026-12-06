@@ -1,0 +1,60 @@
+name: Tsarbomba EUR prices
+
+# The AWIN feed lists Tsarbomba in USD; the euro storefront (tsarbomba.com/en-de)
+# has the real euro prices for a few products. Shopify rate-limits the server's
+# address, so this runner fetches the storefront JSON and pipes a minimal
+# {handle, price} list into the server (scripts/apply_eur_prices.py).
+# Runs right after the nightly sync finished, so the feed refresh (which writes
+# the USD-labelled number) never overwrites the euro price afterwards.
+on:
+  workflow_run:
+    workflows: ["Sync AWIN Product Feeds"]
+    types: [completed]
+  workflow_dispatch:
+
+concurrency:
+  group: tsarbomba-eur-prices
+  cancel-in-progress: false
+
+jobs:
+  eur-prices:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Fetch euro storefront prices
+        run: |
+          python3 - <<'PY' > eur.json
+          import json, time, urllib.error, urllib.request
+          UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+                "Accept": "application/json"}
+          out, page = [], 1
+          while True:
+              url = f"https://tsarbomba.com/en-de/products.json?limit=250&page={page}"
+              for attempt in range(4):
+                  try:
+                      with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30) as r:
+                          products = json.load(r)["products"]
+                      break
+                  except urllib.error.HTTPError as e:
+                      if e.code != 429 or attempt == 3:
+                          raise SystemExit(f"fetch failed: HTTP {e.code}")
+                      time.sleep(20)
+              for p in products:
+                  vs = p.get("variants") or []
+                  v = next((v for v in vs if v.get("available")), vs[0] if vs else None)
+                  if v:
+                      out.append({"handle": p["handle"], "price": v["price"]})
+              if len(products) < 250:
+                  break
+              page += 1
+              time.sleep(1)
+          print(json.dumps({"products": out}))
+          PY
+          python3 -c "import json;d=json.load(open('eur.json'));print(len(d['products']),'products fetched')"
+      - name: Apply euro prices on the server
+        env:
+          SSH_KEY: ${{ secrets.NETCUP_SSH_KEY }}
+          HOST: ${{ secrets.NETCUP_HOST }}
+        run: |
+          echo "$SSH_KEY" > key.pem && chmod 600 key.pem
+          ssh -i key.pem -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 -o ServerAliveCountMax=10 deploy@$HOST "tsarbomba-eur-prices" < eur.json
