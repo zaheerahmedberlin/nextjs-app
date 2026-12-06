@@ -2343,6 +2343,14 @@ with conn.cursor() as cur:
   retire-missing-feeds-apply)
     exec ./scripts/.venv/bin/python3 scripts/fix_feed_urls.py --retire-missing --apply
     ;;
+  shopify-feed-dry-run)
+    # Tsarbomba + Sparkle via their AWIN feeds: counts only, nothing is written.
+    exec ./scripts/.venv/bin/python3 scripts/refresh_shopify_vendors.py --dry-run --retire-missing
+    ;;
+  shopify-feed-retire)
+    # After the first real refresh: mark products no longer in the feed out of stock.
+    exec ./scripts/.venv/bin/python3 scripts/refresh_shopify_vendors.py --retire-missing --apply
+    ;;
   shopify-probe)
     # Read-only diagnostic: what exactly does Shopify answer to this server?
     exec ./scripts/.venv/bin/python3 scripts/shopify_probe.py
