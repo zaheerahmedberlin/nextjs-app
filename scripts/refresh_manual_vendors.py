@@ -20,6 +20,7 @@ Usage:
 """
 import argparse
 import collections
+import itertools
 import csv
 import gzip
 import io
@@ -197,6 +198,8 @@ def main():
     conn.close()
     counts = collections.Counter(e for eans in by_vendor.values() for e in eans)
     print(f"\nEANs offered by 2+ pilot shops: {sum(n > 1 for n in counts.values())}")
+    for a_name, b_name in itertools.combinations(sorted(by_vendor), 2):
+        print(f"  {a_name} + {b_name}: {len(set(by_vendor[a_name]) & set(by_vendor[b_name]))}")
 
     if args.apply:
         flush_redis_cache()
