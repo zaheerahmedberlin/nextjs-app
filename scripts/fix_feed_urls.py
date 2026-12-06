@@ -1,15 +1,21 @@
-"""Repairs the stored feed_url of vendors whose AWIN feed download fails (404).
+"""Repairs the stored feed_url of vendors whose AWIN feed download fails (404),
+and reports duplicates for them.
 
 Found 2026-12-06: GERMENS DE and isinwheel.DE answered HTTP 404 on every
 nightly sync for weeks (products last updated 15-17 Nov), while AWIN's feed
-list shows both programmes as active with fresh feeds.
+list shows both programmes as active with fresh feeds under NEW feed ids.
 
-Default is read-only: prints each vendor's stored URL (key masked), whether it
-still downloads, and what AWIN's feed list says. With --apply it replaces the
-stored URL only when the replacement was actually downloaded and looks like a
-valid product feed (gzip + the columns the importer needs). The replacement
-keeps the key out of the database: it stores the {AWIN_FEED_APIKEY}
-placeholder that import_awin_feeds.py expands at run time.
+Default is read-only. Per vendor it prints:
+  * a duplicates check of the products on the site (always),
+  * the stored URL (key masked) and whether it still downloads,
+  * AWIN's current feed, and what importing the replacement would do:
+    how many feed links match products already on the site (-> updated, no
+    duplicates), how many would be new, how many stored products are not in
+    the feed.
+With --apply it replaces the stored URL only when the replacement was
+actually downloaded and looks like a valid product feed. The replacement keeps
+the key out of the database: it stores the {AWIN_FEED_APIKEY} placeholder that
+import_awin_feeds.py expands at run time.
 
 Only touches vendors.feed_url of the vendors listed below. Never prints the
 API key.
@@ -26,6 +32,9 @@ import urllib.request
 from import_awin_feeds import connect, flush_redis_cache
 
 VENDORS = ["GERMENS DE", "isinwheel.DE"]
+# Vendors whose importer logic needs the in_stock column (see "track_stock"
+# in import_awin_feeds.py VENDOR_OVERRIDES).
+NEEDS_IN_STOCK = {"GERMENS DE"}
 PUBLISHER = "2988023"
 FEED_LIST = "https://ui.awin.com/productdata-darwin-download/publisher/{pub}/{key}/1/feedList"
 # Classic AWIN feed columns parse_row() in import_awin_feeds.py reads.
@@ -43,35 +52,96 @@ def mask(text, key):
     return re.sub(r"(/publisher/\d+/)[^/]+", r"\1***", text)
 
 
-def fetch(url, key, limit=None):
+def fetch(url):
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
     with urllib.request.urlopen(req, timeout=120) as resp:
-        return resp.read() if limit is None else resp.read(limit)
+        return resp.read()
 
 
 def probe(url, key):
-    """(ok, message): does this URL download a valid classic product feed?"""
+    """(ok, message, rows): does this URL download a valid product feed?"""
     real = url.replace("{AWIN_FEED_APIKEY}", key)
     try:
-        raw = fetch(real, key)
+        raw = fetch(real)
     except Exception as e:
-        return False, mask(str(e), key)
+        return False, mask(str(e), key), []
     try:
         text = gzip.decompress(raw).decode("utf-8-sig", "replace")
     except Exception:
         text = raw.decode("utf-8-sig", "replace")
-    reader = csv.reader(io.StringIO(text))
-    header = next(reader, [])
-    rows = sum(1 for _ in reader)
+    reader = csv.DictReader(io.StringIO(text))
+    header = reader.fieldnames or []
+    rows = list(reader)
     darwin = "title" in header and "product_name" not in header
     if not darwin and not REQUIRED_HEADER.issubset(header):
-        return False, f"downloaded, but header is missing columns: {sorted(REQUIRED_HEADER - set(header))}"
-    return True, f"downloads fine: {rows} rows ({'Darwin' if darwin else 'classic'} format)"
+        return False, f"downloaded, but header is missing columns: {sorted(REQUIRED_HEADER - set(header))}", []
+    return True, f"downloads fine: {len(rows)} rows ({'Darwin' if darwin else 'classic'} format)", rows
 
 
 def awin_feeds(key):
-    text = fetch(FEED_LIST.format(pub=PUBLISHER, key=key), key).decode("utf-8", "replace")
+    text = fetch(FEED_LIST.format(pub=PUBLISHER, key=key)).decode("utf-8", "replace")
     return list(csv.DictReader(io.StringIO(text)))
+
+
+def with_in_stock_column(url):
+    """Make sure a classic feed URL asks for the in_stock column."""
+    m = re.search(r"/columns/([^/]+)/", url)
+    if not m or "in_stock" in m.group(1).split(","):
+        return url
+    return url[:m.end(1)] + ",in_stock" + url[m.end(1):]
+
+
+def duplicates_report(cur, vid):
+    """Read-only duplicate check of what is on the site for one vendor."""
+    cur.execute("""
+        SELECT count(*) FILTER (WHERE is_active),
+               count(*) FILTER (WHERE is_active AND in_stock),
+               count(DISTINCT url) FILTER (WHERE is_active),
+               count(*) FILTER (WHERE created_at >= now() - interval '3 days'),
+               max(updated_at)
+        FROM products WHERE vendor_id = %s""", (vid,))
+    active, in_stock, urls, new3d, last_upd = cur.fetchone()
+    cur.execute("""
+        SELECT count(*), coalesce(sum(n - 1), 0) FROM (
+            SELECT count(*) n FROM products
+            WHERE vendor_id = %s AND is_active
+            GROUP BY lower(title), price HAVING count(*) > 1) g""", (vid,))
+    groups, extra = cur.fetchone()
+    cur.execute("""
+        SELECT count(*), coalesce(sum(n - 1), 0) FROM (
+            SELECT count(*) n FROM products
+            WHERE vendor_id = %s AND is_active AND image IS NOT NULL
+            GROUP BY image, price HAVING count(*) > 1) g""", (vid,))
+    img_groups, img_extra = cur.fetchone()
+    print(f"  on the site: {active} active ({in_stock} in stock), {urls} distinct links, "
+          f"{new3d} created in the last 3 days, last updated {last_upd}")
+    print(f"  duplicate check: {groups} groups of same title+price ({extra} extra rows); "
+          f"{img_groups} groups of same image+price ({img_extra} extra rows); "
+          f"{active - urls} rows sharing a link")
+
+
+def import_preview(cur, vid, rows, needs_stock):
+    """What importing `rows` would do, matched on link like the importer."""
+    cur.execute("SELECT url, is_active, in_stock FROM products WHERE vendor_id = %s", (vid,))
+    stored = {u: (a, s) for u, a, s in cur.fetchall()}
+    feed = {}
+    for r in rows:
+        link = (r.get("aw_deep_link") or "").strip()
+        if link:
+            feed[link] = (r.get("in_stock") or "").strip().lower() in ("1", "true", "yes")
+    matched = [u for u in feed if u in stored]
+    new = [u for u in feed if u not in stored]
+    new_added = [u for u in new if feed[u]] if needs_stock else new
+    missing = [u for u, (a, s) in stored.items() if a and u not in feed]
+    print(f"  import preview: {len(feed)} feed links; {len(matched)} match products already on the site "
+          f"(updated in place, no duplicates); {len(new)} not on the site yet, of which "
+          f"{len(new_added)} would be added{' (out-of-stock ones are skipped)' if needs_stock else ''}")
+    print(f"  stored active products whose link is NOT in the new feed: {len(missing)} (left untouched)")
+    if needs_stock:
+        print(f"  in stock in feed: {sum(feed.values())} of {len(feed)}")
+    if stored and not matched:
+        print("  WARNING: no feed link matches a stored product - importing would create all-new rows "
+              "next to the old ones (duplicates)")
 
 
 def main():
@@ -96,10 +166,9 @@ def main():
                 problems += 1
                 continue
             vid, stored, mid = row
-            cur.execute("SELECT count(*) FROM products WHERE vendor_id = %s AND is_active", (vid,))
-            print(f"  active products on the site now: {cur.fetchone()[0]}")
+            duplicates_report(cur, vid)
             print(f"  stored feed_url: {mask(stored or '', key)}")
-            ok, msg = probe(stored or "", key) if stored else (False, "no feed_url stored")
+            ok, msg, _ = probe(stored, key) if stored else (False, "no feed_url stored", [])
             print(f"  stored URL: {msg}")
             if ok:
                 print("  nothing to repair")
@@ -120,11 +189,19 @@ def main():
             fid = cands[0]["Feed ID"]
             m = re.search(r"/fid/\d+/", stored or "")
             new = stored[:m.start()] + f"/fid/{fid}/" + stored[m.end():] if m else CLASSIC_URL.format(fid=fid)
-            new_ok, new_msg = probe(new, key)
+            needs_stock = name in NEEDS_IN_STOCK
+            if needs_stock:
+                new = with_in_stock_column(new)
+            new_ok, new_msg, new_rows = probe(new, key)
             print(f"  replacement: {mask(new, key)}\n  replacement test: {new_msg}")
             if not new_ok:
                 problems += 1
                 continue
+            if needs_stock and new_rows and "in_stock" not in new_rows[0]:
+                print("  replacement has no in_stock column - not changing")
+                problems += 1
+                continue
+            import_preview(cur, vid, new_rows, needs_stock)
             if args.apply:
                 cur.execute("UPDATE vendors SET feed_url = %s WHERE id = %s", (new, vid))
                 conn.commit()

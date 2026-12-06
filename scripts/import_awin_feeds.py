@@ -1364,6 +1364,12 @@ VENDOR_OVERRIDES = {
         # feed; deleting the row alone doesn't stick.
         "excluded_title_substrings": {"rückenabnäher"},
         "category_fn": guess_category,
+        # GERMENS's current AWIN feed lists every shirt once per SIZE (12k
+        # rows) and ~92% of them out of stock. The importer used to treat
+        # every row as in stock; for this vendor: out-of-stock rows are not
+        # inserted as new products, and the in_stock flag of rows already on
+        # the site follows the feed. Needs the `in_stock` column in feed_url.
+        "track_stock": True,
     },
     "Dowinx": {
         "excluded_top_level": set(),
@@ -1584,6 +1590,11 @@ def import_vendor(cur, vendor_id, vendor_name, feed_url):
     category_field = override.get("category_field", "merchant_category") if override else "merchant_category"
     brand_field = override.get("brand_field") if override else None
     skip_currency_check = override.get("skip_currency_check", False) if override else False
+    track_stock = bool(override and override.get("track_stock"))
+    if track_stock and rows and "in_stock" not in rows[0]:
+        print("  ERROR: feed has no in_stock column, refusing to import (would mark everything in stock)")
+        return None
+    stock_by_url = {}
     for row in rows:
         parsed = parse_row(row, is_darwin, url_field, category_field, brand_field, skip_currency_check)
         if not parsed:
@@ -1620,6 +1631,8 @@ def import_vendor(cur, vendor_id, vendor_name, feed_url):
 
         ean = row_ean(row) if want_ean else None
         parsed_by_url[url] = (title, desc, image, price, category_id, ean)
+        if track_stock:
+            stock_by_url[url] = (row.get("in_stock") or "").strip().lower() in ("1", "true", "yes")
 
     # One round-trip for every existing row instead of one SELECT per feed
     # row — this (plus batching the writes below) is the whole fix: ~24,000
@@ -1629,12 +1642,15 @@ def import_vendor(cur, vendor_id, vendor_name, feed_url):
     cur.execute("SELECT url, id FROM products WHERE vendor_id = %s", (vendor_id,))
     existing_by_url = dict(cur.fetchall())
 
+    url_of = {i: u for u, i in existing_by_url.items()}
     to_update = []  # (id, price, title, image, category_id, desc, ean)
     to_insert = []  # (title, desc, image, price, url, vendor_id, category_id, ean, title, desc)
     for url, (title, desc, image, price, category_id, ean) in parsed_by_url.items():
         existing_id = existing_by_url.get(url)
         if existing_id:
             to_update.append((existing_id, price, title, image, category_id, desc, ean))
+        elif track_stock and not stock_by_url.get(url):
+            skipped += 1  # out of stock and not on the site yet: do not add it
         else:
             to_insert.append((title, desc, image, price, url, vendor_id, category_id, ean, title, desc))
 
@@ -1648,6 +1664,12 @@ def import_vendor(cur, vendor_id, vendor_name, feed_url):
             WHERE p.id = v.id
         """, to_update, template="(%s,%s,%s,%s,%s,%s,%s::text)", page_size=BATCH_SIZE)
         updated = len(to_update)
+        if track_stock:
+            execute_values(cur, """
+                UPDATE products AS p SET in_stock = v.s
+                FROM (VALUES %s) AS v(id, s) WHERE p.id = v.id
+            """, [(u[0], stock_by_url.get(url_of[u[0]], False)) for u in to_update],
+                template="(%s,%s::boolean)", page_size=BATCH_SIZE)
         cur.connection.commit()
 
     if to_insert:
