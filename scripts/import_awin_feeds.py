@@ -1563,6 +1563,28 @@ def fetch_bytes(url, timeout=60, retries=2, waits=(10, 30)):
     raise last
 
 
+def find_stale(cur, vendor_id, vendor_name, parsed_by_url, row_limit):
+    """Active in-stock products whose link is not among the rows this import
+    accepts. Returns (ids to retire or None, note). Prints the counts.
+    Refuses (ids None) when the picture looks wrong: a capped/sampled vendor,
+    or fewer than 30% of the stored products found in the feed at all (links
+    changed, as with GERMENS 2026-12 -- retiring then would hide everything)."""
+    cur.execute("SELECT id, url, title FROM products WHERE vendor_id = %s AND is_active AND in_stock", (vendor_id,))
+    live = cur.fetchall()
+    stale = [(i, t) for i, u, t in live if u not in parsed_by_url]
+    matched = len(live) - len(stale)
+    share = len(stale) / len(live) if live else 0.0
+    print(f"  retire-check {vendor_name}: {len(live)} active in-stock, {matched} in the feed, "
+          f"{len(stale)} NOT in the feed ({share:.0%})")
+    for i, t in stale[:3]:
+        print(f"    e.g. id {i}: {t[:70]}")
+    if row_limit:
+        return None, "vendor is imported as a capped sample, products outside the sample are not 'missing'"
+    if live and matched < 0.3 * len(live):
+        return None, f"only {matched} of {len(live)} stored products are in the feed (looks like changed links)"
+    return [i for i, _ in stale], None
+
+
 def import_vendor(cur, vendor_id, vendor_name, feed_url):
     print(f"  Downloading feed for {vendor_name}...")
     # Vendors onboarded after 2026-12 store a {AWIN_FEED_APIKEY} placeholder
@@ -1665,6 +1687,17 @@ def import_vendor(cur, vendor_id, vendor_name, feed_url):
     cur.execute("SELECT url, id FROM products WHERE vendor_id = %s", (vendor_id,))
     existing_by_url = dict(cur.fetchall())
 
+    # --- products the feed no longer lists (never touched by the upserts below)
+    # RETIRE_REPORT=1: print counts per vendor and write NOTHING (read-only run).
+    # RETIRE_APPLY="Vendor A,Vendor B": after the normal import, mark these
+    # vendors' stale products out of stock (reversible, never deleted).
+    stale_ids, stale_note = None, None
+    retire_report = os.environ.get("RETIRE_REPORT") == "1"
+    retire_apply = vendor_name in {v.strip() for v in os.environ.get("RETIRE_APPLY", "").split(",") if v.strip()}
+    if retire_report or retire_apply:
+        stale_ids, stale_note = find_stale(cur, vendor_id, vendor_name, parsed_by_url, row_limit)
+        if retire_report:
+            return 0  # read-only: nothing below runs
     url_of = {i: u for u, i in existing_by_url.items()}
     to_update = []  # (id, price, title, image, category_id, desc, ean)
     to_insert = []  # (title, desc, image, price, url, vendor_id, category_id, ean, title, desc)
@@ -1707,6 +1740,13 @@ def import_vendor(cur, vendor_id, vendor_name, feed_url):
         cur.connection.commit()
 
     print(f"  {vendor_name}: {inserted} inserted, {updated} updated, {skipped} skipped")
+    if retire_apply:
+        if stale_ids:
+            cur.execute("UPDATE products SET in_stock = FALSE WHERE id = ANY(%s)", (stale_ids,))
+            cur.connection.commit()
+            print(f"  retired: {len(stale_ids)} products no longer in the feed marked out of stock")
+        else:
+            print(f"  retire skipped: {stale_note or 'nothing to retire'}")
     return inserted + updated
 
 def flush_redis_cache():

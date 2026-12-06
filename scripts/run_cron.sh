@@ -2360,6 +2360,21 @@ with conn.cursor() as cur:
     # Read-only: per vendor, how it is refreshed and how stale its products are.
     exec ./scripts/.venv/bin/python3 scripts/vendor_freshness.py
     ;;
+  feed-missing-report)
+    # Read-only: per feed vendor, how many active in-stock products are no
+    # longer in the vendor's current feed. Writes nothing.
+    export RETIRE_REPORT=1
+    exec ./scripts/.venv/bin/python3 scripts/import_awin_feeds.py
+    ;;
+  feed-retire:*)
+    # "feed-retire:<vendor name>": normal import of that ONE vendor, then its
+    # products missing from the feed are marked out of stock (reversible).
+    # The name is only ever used as data (env var), never run by the shell.
+    RV="${SSH_ORIGINAL_COMMAND#feed-retire:}"
+    export VENDOR_FILTER="$RV"
+    export RETIRE_APPLY="$RV"
+    exec ./scripts/.venv/bin/python3 scripts/import_awin_feeds.py
+    ;;
   shopify-probe)
     # Read-only diagnostic: what exactly does Shopify answer to this server?
     exec ./scripts/.venv/bin/python3 scripts/shopify_probe.py
