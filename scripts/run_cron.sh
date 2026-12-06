@@ -2356,6 +2356,10 @@ with conn.cursor() as cur:
     # runner from the EU storefront) and applies the euro prices.
     exec ./scripts/.venv/bin/python3 scripts/apply_eur_prices.py
     ;;
+  vendor-freshness)
+    # Read-only: per vendor, how it is refreshed and how stale its products are.
+    exec ./scripts/.venv/bin/python3 scripts/vendor_freshness.py
+    ;;
   shopify-probe)
     # Read-only diagnostic: what exactly does Shopify answer to this server?
     exec ./scripts/.venv/bin/python3 scripts/shopify_probe.py

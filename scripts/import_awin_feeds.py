@@ -11,6 +11,8 @@ import io
 import os
 import re
 import sys
+import time
+import urllib.error
 import urllib.request
 import psycopg2
 from psycopg2.extras import execute_values
@@ -1538,6 +1540,29 @@ def row_ean(row):
             or normalize_ean(row.get("gtin")))
 
 
+def fetch_bytes(url, timeout=60, retries=2, waits=(10, 30)):
+    """Download a whole feed. A timeout, a dropped connection or a 5xx/429
+    answer is retried (10 s, then 30 s); 4xx such as 404 is not -- that is a
+    real problem. Found 2026-12-06: one 'read operation timed out' on a feed
+    that had synced fine hours earlier turned the nightly sync red."""
+    last = None
+    for attempt in range(retries + 1):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return resp.read()
+        except urllib.error.HTTPError as e:
+            if not (e.code == 429 or e.code >= 500):
+                raise
+            last = e
+        except Exception as e:  # timeouts, resets, DNS, truncated reads
+            last = e
+        if attempt < retries:
+            print(f"  download failed ({type(last).__name__}: {str(last)[:80]}), retry {attempt + 1}/{retries} in {waits[attempt]}s", flush=True)
+            time.sleep(waits[attempt])
+    raise last
+
+
 def import_vendor(cur, vendor_id, vendor_name, feed_url):
     print(f"  Downloading feed for {vendor_name}...")
     # Vendors onboarded after 2026-12 store a {AWIN_FEED_APIKEY} placeholder
@@ -1555,9 +1580,7 @@ def import_vendor(cur, vendor_id, vendor_name, feed_url):
     if want_ean:
         feed_url = with_ean_columns(feed_url)
     try:
-        req = urllib.request.Request(feed_url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            raw = resp.read()
+        raw = fetch_bytes(feed_url)
     except Exception as e:
         print(f"  ERROR downloading feed: {e}")
         return None  # None = this vendor failed; main() reports it and exits 1
