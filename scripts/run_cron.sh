@@ -2326,6 +2326,15 @@ with conn.cursor() as cur:
         print('|'.join(str(x) for x in row))
 "
     ;;
+  fix-feed-urls)
+    # Read-only: shows GERMENS DE / isinwheel.DE feed_url (key masked), whether
+    # it downloads, and what AWIN's feed list offers instead.
+    exec ./scripts/.venv/bin/python3 scripts/fix_feed_urls.py
+    ;;
+  fix-feed-urls-apply)
+    # Same, but writes the replacement URL once it was verified to download.
+    exec ./scripts/.venv/bin/python3 scripts/fix_feed_urls.py --apply
+    ;;
   ean-index)
     # Offer comparison looks products up by EAN on every product page view.
     # Creates an index on products(ean) only if none exists yet (any index

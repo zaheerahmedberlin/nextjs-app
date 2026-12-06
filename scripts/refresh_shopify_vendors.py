@@ -10,6 +10,7 @@ onboarding scripts in the scraper repo (import_tsarbomba.py, import_sparkle.py)
 """
 import html
 import json
+import sys
 import os
 import time
 import urllib.request
@@ -31,6 +32,30 @@ def connect():
     )
 
 
+RETRY_WAITS = [5, 20, 60, 120]  # seconds before retry 1..4 (429 / 5xx / network)
+
+
+def fetch_page_with_retry(req, page):
+    """One page of products.json. Retries rate limits (429), server errors and
+    network errors with growing waits (honours Retry-After). Raises after the
+    last retry, so the vendor is reported as failed instead of syncing 0."""
+    for attempt in range(len(RETRY_WAITS) + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                return json.load(resp)
+        except Exception as e:
+            code = getattr(e, "code", None)
+            retryable = code is None or code == 429 or (isinstance(code, int) and code >= 500)
+            if not retryable or attempt == len(RETRY_WAITS):
+                raise RuntimeError(f"page {page}: {e}") from None
+            wait = RETRY_WAITS[attempt]
+            retry_after = getattr(e, "headers", None) and e.headers.get("Retry-After")
+            if retry_after and retry_after.isdigit():
+                wait = min(max(wait, int(retry_after)), 300)
+            print(f"    page {page}: {e} — retry {attempt + 1}/{len(RETRY_WAITS)} in {wait}s")
+            time.sleep(wait)
+
+
 def fetch_all_products(base_url):
     products = []
     page = 1
@@ -40,12 +65,7 @@ def fetch_all_products(base_url):
             "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
             "Accept": "application/json",
         })
-        try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                data = json.load(resp)
-        except Exception as e:
-            print(f"    Error fetching page {page}: {e}")
-            break
+        data = fetch_page_with_retry(req, page)
         batch = data.get("products", [])
         if not batch:
             break
@@ -194,7 +214,7 @@ def refresh_vendor(vendor_conf):
             vendor_id = get_vendor_id(cur, name)
             if not vendor_id:
                 print(f"  ERROR: vendor '{name}' not found in DB, skipping")
-                return 0
+                return None
 
             print(f"  Fetching {name} products...")
             products = fetch_all_products(vendor_conf["base_url"])
@@ -219,16 +239,24 @@ def refresh_vendor(vendor_conf):
     except Exception as e:
         print(f"  ERROR processing {name}: {e}")
         conn.rollback()
-        return 0
+        return None  # None = vendor failed; main() exits 1 at the end
     finally:
         conn.close()
 
 
 def main():
     total = 0
+    failed = []
     for vendor_conf in VENDORS:
-        total += refresh_vendor(vendor_conf)
+        count = refresh_vendor(vendor_conf)
+        if count is None:
+            failed.append(vendor_conf["name"])
+        else:
+            total += count
     print(f"\nDone — {total} products imported/updated across Shopify-API vendors")
+    if failed:
+        print(f"Failed vendors (not updated this run): {', '.join(failed)}")
+        sys.exit(1)
 
 
 if __name__ == "__main__":

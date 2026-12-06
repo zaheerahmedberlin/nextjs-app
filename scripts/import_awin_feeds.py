@@ -1543,7 +1543,7 @@ def import_vendor(cur, vendor_id, vendor_name, feed_url):
         apikey = os.environ.get("AWIN_FEED_APIKEY")
         if not apikey:
             print("  ERROR: feed_url needs AWIN_FEED_APIKEY but it's not set")
-            return 0
+            return None  # None = this vendor failed (0 = fine, nothing changed)
         feed_url = feed_url.replace("{AWIN_FEED_APIKEY}", apikey)
     want_ean = vendor_name in EAN_VENDORS
     if want_ean:
@@ -1554,7 +1554,7 @@ def import_vendor(cur, vendor_id, vendor_name, feed_url):
             raw = resp.read()
     except Exception as e:
         print(f"  ERROR downloading feed: {e}")
-        return 0
+        return None  # None = this vendor failed; main() reports it and exits 1
 
     inserted = updated = skipped = 0
 
@@ -1741,6 +1741,11 @@ def main():
                 count = import_vendor(vendor_cur, vendor_id, vendor_name, feed_url)
             vendor_conn.commit()
             vendor_conn.close()
+            if count is None:
+                # Download failed: used to be counted as success, so a dead
+                # feed (HTTP 404) stayed hidden behind a green workflow.
+                failed.append(vendor_name)
+                continue
             total += count
         except Exception as e:
             print(f"  ERROR processing {vendor_name}: {e}")
