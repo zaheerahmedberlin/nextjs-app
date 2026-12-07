@@ -1198,6 +1198,14 @@ VENDOR_OVERRIDES = {
         "excluded_top_level": set(), "excluded_substrings": set(), "excluded_title_substrings": set(),
         "category_fn": lambda _category_text, _title=None: None, "keep_category": True,
     },
+    "Happy Lamps DE": {
+        "excluded_top_level": set(), "excluded_substrings": set(), "excluded_title_substrings": set(),
+        "category_fn": lambda _category_text, _title=None: None, "keep_category": True,
+    },
+    "SIRUI Optical": {
+        "excluded_top_level": set(), "excluded_substrings": set(), "excluded_title_substrings": set(),
+        "category_fn": lambda _category_text, _title=None: None, "keep_category": True,
+    },
     "Van Tjalle en Jasper NL": {
         "excluded_top_level": set(), "excluded_substrings": set(), "excluded_title_substrings": set(),
         "category_fn": lambda _category_text, _title=None: None, "keep_category": True,
@@ -1535,7 +1543,7 @@ EAN_VENDORS = {
     "babymarkt DE", "Cosmetière", "Sportspar DE", "Baker Ross DE", "Tink DE", "Pinolino DE",
     "Acer DE", "DeubaXXL", "Smartwatcharmbaender DE", "ESR Tech (EU)", "Dowinx", "BlazeVideo DE",
     "Earfun, Inc", "iHoverboard DE", "isinwheel.DE",
-    "100% Pure DE/AT", "Imou DE", "Van Tjalle en Jasper NL",
+    "100% Pure DE/AT", "Imou DE", "Van Tjalle en Jasper NL", "Happy Lamps DE", "SIRUI Optical",
 }
 EAN_SEEN = {}  # EAN_REPORT run: ean -> {vendor names}
 

@@ -2399,6 +2399,14 @@ with conn.cursor() as cur:
     esac
     exec ./scripts/.venv/bin/python3 scripts/deactivate_links.py
     ;;
+  relink-feeds)
+    # Read-only check: Happy Lamps / SIRUI feeds vs stored products (title matches).
+    exec ./scripts/.venv/bin/python3 scripts/relink_feeds.py
+    ;;
+  relink-feeds-apply)
+    # Relinks title-matched products to the feed's links and stores feed_url.
+    exec ./scripts/.venv/bin/python3 scripts/relink_feeds.py --apply
+    ;;
   feed-urls-report)
     # Read-only: stored feed id/format per feed vendor (key never printed).
     exec ./scripts/.venv/bin/python3 scripts/feed_urls_report.py
