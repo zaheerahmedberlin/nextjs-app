@@ -1597,6 +1597,10 @@ def probe_stale_sample(vendor_name, stale_urls, n):
     print(f"    probe of {len(codes)} missing products: {gone} gone (404/410), {alive} page still reachable (2xx), {other} other/unreachable")
 
 
+# Vendors whose retired products come back in stock when the feed lists them again
+RESTORE_IN_STOCK_VENDORS = {"babymarkt DE"}
+
+
 def find_stale(cur, vendor_id, vendor_name, parsed_by_url, row_limit):
     """Active in-stock products whose link is not among the rows this import
     accepts. Returns (ids to retire or None, note). Prints the counts.
@@ -1677,7 +1681,10 @@ def import_vendor(cur, vendor_id, vendor_name, feed_url):
         print("  ERROR: feed has no in_stock column, refusing to import (would mark everything in stock)")
         return None
     stock_by_url = {}
+    feed_oos = set()  # urls the feed itself flags as out of stock (when it has the column)
     for row in rows:
+        if (row.get("in_stock") or "").strip().lower() in ("0", "false", "no"):
+            feed_oos.add((row.get("aw_deep_link") or row.get("link") or "").strip())
         parsed = parse_row(row, is_darwin, url_field, category_field, brand_field, skip_currency_check)
         if not parsed:
             skipped += 1
@@ -1764,6 +1771,19 @@ def import_vendor(cur, vendor_id, vendor_name, feed_url):
             """, [(u[0], stock_by_url.get(url_of[u[0]], False)) for u in to_update],
                 template="(%s,%s::boolean)", page_size=BATCH_SIZE)
         cur.connection.commit()
+
+    # Products that were retired as "not in the feed" and then show up in it
+    # again are back on sale: put them back in stock. Only for vendors where
+    # retiring is used, only active rows, and never when the feed itself says
+    # the row is out of stock.
+    if vendor_name in RESTORE_IN_STOCK_VENDORS or retire_apply:
+        back = [existing_by_url[u] for u in parsed_by_url
+                if u in existing_by_url and u not in feed_oos]
+        if back:
+            cur.execute("UPDATE products SET in_stock = TRUE WHERE id = ANY(%s) AND is_active AND NOT in_stock", (back,))
+            if cur.rowcount:
+                print(f"  restored: {cur.rowcount} products back in the feed marked in stock again")
+            cur.connection.commit()
 
     if to_insert:
         execute_values(cur, """
