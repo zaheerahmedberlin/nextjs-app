@@ -2356,6 +2356,10 @@ with conn.cursor() as cur:
     # runner from the EU storefront) and applies the euro prices.
     exec ./scripts/.venv/bin/python3 scripts/apply_eur_prices.py
     ;;
+  feed-urls-report)
+    # Read-only: stored feed id/format per feed vendor (key never printed).
+    exec ./scripts/.venv/bin/python3 scripts/feed_urls_report.py
+    ;;
   vendor-freshness)
     # Read-only: per vendor, how it is refreshed and how stale its products are.
     exec ./scripts/.venv/bin/python3 scripts/vendor_freshness.py
