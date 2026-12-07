@@ -1509,7 +1509,17 @@ def parse_row(row, is_darwin, url_field="aw_deep_link", category_field="merchant
 
 # Pilot for the offer comparison: store the EAN for the shops whose catalogues
 # overlap most, so the same product can later be matched across shops.
-EAN_VENDORS = {"0815 DE", "Contorion DE", "Wietholt DE"}
+# EAN storage (offer comparison). Enabled 2026-12-07 for every feed whose rows
+# carry a valid EAN for at least ~40% of the products on the site (ean-coverage
+# report). Left out: feeds with no EANs (Voghion, Kohl, Centa-Star, Toputure,
+# Britts), mostly empty ones (Anthbot, Outin, Autofull, GERMENS) and Peter Hahn
+# (one EAN per size on rows that share one product page).
+EAN_VENDORS = {
+    "0815 DE", "Contorion DE", "Wietholt DE",
+    "babymarkt DE", "Cosmetière", "Sportspar DE", "Baker Ross DE", "Tink DE", "Pinolino DE",
+    "Acer DE", "DeubaXXL", "Smartwatcharmbaender DE", "ESR Tech (EU)", "Dowinx", "BlazeVideo DE",
+    "Earfun, Inc", "iHoverboard DE", "isinwheel.DE",
+}
 EAN_SEEN = {}  # EAN_REPORT run: ean -> {vendor names}
 
 
