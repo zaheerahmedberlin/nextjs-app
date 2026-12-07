@@ -1635,6 +1635,71 @@ def find_stale(cur, vendor_id, vendor_name, parsed_by_url, row_limit):
     return [i for i, _ in stale], None
 
 
+def gap_report(cur, vendor_id, vendor_name, rows, is_darwin, url_field, category_field, brand_field,
+               skip_currency_check, override, parsed_by_url):
+    """Read-only: why are active in-stock products not among the rows this import
+    accepts? Per stored product: not in the raw feed at all / dropped by the row
+    parser (price, currency, missing data) / no image / excluded by the vendor
+    rules. Prints counts, top categories of the filtered ones and sample titles.
+    EXTRA_FEEDS="46331,..." also checks classic feeds with those ids."""
+    import collections
+    cur.execute("SELECT id, url, title FROM products WHERE vendor_id = %s AND is_active AND in_stock", (vendor_id,))
+    stale = [(i, u, t) for i, u, t in cur.fetchall() if u not in parsed_by_url]
+    raw = {}
+    for row in rows:
+        u = (row.get(url_field) or "").strip()
+        if u:
+            raw[u] = row
+    reasons = collections.defaultdict(list)
+    for i, u, t in stale:
+        row = raw.get(u)
+        if row is None:
+            reasons["not in the raw feed"].append((i, t, ""))
+            continue
+        parsed = parse_row(row, is_darwin, url_field, category_field, brand_field, skip_currency_check)
+        cat = (row.get(category_field) or "")[:60]
+        if not parsed:
+            reasons["dropped by the row parser (price/currency/missing data)"].append((i, t, cat))
+        elif not parsed["image"] or "noimage" in parsed["image"].lower():
+            reasons["no image"].append((i, t, cat))
+        elif override and (
+            parsed["category_text"].lower().split("/")[0].strip() in override["excluded_top_level"]
+            or any(x in parsed["category_text"].lower() for x in override["excluded_substrings"])
+            or any(x in parsed["title"].lower() for x in override["excluded_title_substrings"])
+        ):
+            reasons["excluded by the vendor rules"].append((i, t, cat))
+        else:
+            reasons["other"].append((i, t, cat))
+    print(f"  gap-report {vendor_name}: feed has {len(raw)} raw rows, {len(parsed_by_url)} accepted; "
+          f"{len(stale)} active in-stock products not accepted:")
+    for why, items in sorted(reasons.items(), key=lambda kv: -len(kv[1])):
+        print(f"    {len(items):>6}  {why}")
+        cats = collections.Counter(c.split('/')[0].strip() or "?" for _, _, c in items).most_common(5)
+        if any(c for _, _, c in items):
+            print("            top categories: " + "; ".join(f"{c} ({n})" for c, n in cats))
+        for i, t, _ in items[:3]:
+            print(f"            e.g. id {i}: {t[:70]}")
+    extra_ids = [x.strip() for x in os.environ.get("EXTRA_FEEDS", "").split(",") if x.strip()]
+    apikey = os.environ.get("AWIN_FEED_APIKEY", "")
+    missing_urls = {u for i, u, t in stale if u not in raw}
+    for fid in extra_ids:
+        url = ("https://productdata.awin.com/datafeed/download/apikey/" + apikey + "/language/de/fid/" + fid +
+               "/columns/aw_deep_link,product_name,aw_image_url,description,merchant_category,search_price,currency,in_stock/"
+               "format/csv/delimiter/%2C/compression/gzip/adultcontent/1/")
+        try:
+            data = fetch_bytes(url)
+            try:
+                data = gzip.decompress(data)
+            except Exception:
+                pass
+            extra = list(csv.DictReader(io.StringIO(data.decode("utf-8", "replace"))))
+            links = {(r.get("aw_deep_link") or "").strip() for r in extra}
+            print(f"    extra feed {fid}: {len(extra)} rows, {len(missing_urls & links)} of the "
+                  f"{len(missing_urls)} products missing from the main feed are in it")
+        except Exception as e:
+            print(f"    extra feed {fid}: could not be read ({type(e).__name__})")
+
+
 def import_vendor(cur, vendor_id, vendor_name, feed_url):
     print(f"  Downloading feed for {vendor_name}...")
     # Vendors onboarded after 2026-12 store a {AWIN_FEED_APIKEY} placeholder
@@ -1751,6 +1816,10 @@ def import_vendor(cur, vendor_id, vendor_name, feed_url):
         stale_ids, stale_note = find_stale(cur, vendor_id, vendor_name, parsed_by_url, row_limit)
         if retire_report:
             return 0  # read-only: nothing below runs
+    if os.environ.get("GAP_REPORT") == "1":
+        gap_report(cur, vendor_id, vendor_name, rows, is_darwin, url_field, category_field, brand_field,
+                   skip_currency_check, override, parsed_by_url)
+        return 0  # read-only
     url_of = {i: u for u, i in existing_by_url.items()}
     to_update = []  # (id, price, title, image, category_id, desc, ean)
     to_insert = []  # (title, desc, image, price, url, vendor_id, category_id, ean, title, desc)
