@@ -2356,6 +2356,15 @@ with conn.cursor() as cur:
     # runner from the EU storefront) and applies the euro prices.
     exec ./scripts/.venv/bin/python3 scripts/apply_eur_prices.py
     ;;
+  feed-gap-report)
+    # Read-only: for Voghion Global and tink DE, why are stored products not
+    # accepted by the import (not in raw feed / parser / image / vendor rules),
+    # and are they in tink's two other feeds? Writes nothing.
+    export GAP_REPORT=1
+    export VENDOR_FILTER="Voghion Global,tink DE,Tink DE"
+    export EXTRA_FEEDS="46331,5257"
+    exec ./scripts/.venv/bin/python3 scripts/import_awin_feeds.py
+    ;;
   feed-urls-report)
     # Read-only: stored feed id/format per feed vendor (key never printed).
     exec ./scripts/.venv/bin/python3 scripts/feed_urls_report.py
