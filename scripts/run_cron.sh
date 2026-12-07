@@ -2389,6 +2389,16 @@ with conn.cursor() as cur:
     export VENDOR_FILTER="${SSH_ORIGINAL_COMMAND#import-vendor:}"
     exec ./scripts/.venv/bin/python3 scripts/import_awin_feeds.py
     ;;
+  deactivate-links:*|deactivate-links-apply:*)
+    # Imou DE only: deactivate products whose page was verified 404 on Imou's
+    # store (checked off-server because Shopify blocks this server). The ids are
+    # validated as digits inside the script; the value is only ever used as data.
+    case "$SSH_ORIGINAL_COMMAND" in
+      deactivate-links-apply:*) export DEACTIVATE_APPLY=1; export DEACTIVATE_IDS="${SSH_ORIGINAL_COMMAND#deactivate-links-apply:}" ;;
+      *) export DEACTIVATE_IDS="${SSH_ORIGINAL_COMMAND#deactivate-links:}" ;;
+    esac
+    exec ./scripts/.venv/bin/python3 scripts/deactivate_links.py
+    ;;
   feed-urls-report)
     # Read-only: stored feed id/format per feed vendor (key never printed).
     exec ./scripts/.venv/bin/python3 scripts/feed_urls_report.py
