@@ -1643,7 +1643,12 @@ def feed_row_out_of_stock(row):
 
 
 # Vendors whose retired products come back in stock when the feed lists them again
-RESTORE_IN_STOCK_VENDORS = {"babymarkt DE"}
+RESTORE_IN_STOCK_VENDORS = {
+    "babymarkt DE",
+    # Connected to feeds 2026-12-07: stock (in_stock / availability) follows the
+    # feed every night, not only in retire runs.
+    "100% Pure DE/AT", "Imou DE", "Van Tjalle en Jasper NL", "Happy Lamps DE", "SIRUI Optical",
+}
 
 
 def find_stale(cur, vendor_id, vendor_name, parsed_by_url, row_limit):
