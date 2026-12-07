@@ -1597,6 +1597,15 @@ def probe_stale_sample(vendor_name, stale_urls, n):
     print(f"    probe of {len(codes)} missing products: {gone} gone (404/410), {alive} page still reachable (2xx), {other} other/unreachable")
 
 
+def feed_row_out_of_stock(row):
+    """True when the feed itself flags the row as not available: classic feeds
+    use in_stock (0/false), Darwin/Google feeds use availability (out_of_stock)."""
+    if (row.get("in_stock") or "").strip().lower() in ("0", "false", "no"):
+        return True
+    a = (row.get("availability") or "").strip().lower().replace(" ", "_").replace("-", "_")
+    return a in ("out_of_stock", "outofstock", "sold_out", "discontinued")
+
+
 # Vendors whose retired products come back in stock when the feed lists them again
 RESTORE_IN_STOCK_VENDORS = {"babymarkt DE"}
 
@@ -1683,8 +1692,6 @@ def import_vendor(cur, vendor_id, vendor_name, feed_url):
     stock_by_url = {}
     feed_oos = set()  # urls the feed itself flags as out of stock (when it has the column)
     for row in rows:
-        if (row.get("in_stock") or "").strip().lower() in ("0", "false", "no"):
-            feed_oos.add((row.get("aw_deep_link") or row.get("link") or "").strip())
         parsed = parse_row(row, is_darwin, url_field, category_field, brand_field, skip_currency_check)
         if not parsed:
             skipped += 1
@@ -1692,6 +1699,8 @@ def import_vendor(cur, vendor_id, vendor_name, feed_url):
 
         title, url, price = parsed["title"], parsed["url"], parsed["price"]
         image, desc = parsed["image"], parsed["description"]
+        if feed_row_out_of_stock(row):
+            feed_oos.add(url)
 
         # AWIN's own "no image available" placeholder is a real URL, not
         # an empty string — this script had no image check at all before,
@@ -1783,6 +1792,13 @@ def import_vendor(cur, vendor_id, vendor_name, feed_url):
             cur.execute("UPDATE products SET in_stock = TRUE WHERE id = ANY(%s) AND is_active AND NOT in_stock", (back,))
             if cur.rowcount:
                 print(f"  restored: {cur.rowcount} products back in the feed marked in stock again")
+            cur.connection.commit()
+        # ...and rows the feed itself flags out of stock follow the feed
+        oos = [existing_by_url[u] for u in feed_oos if u in existing_by_url]
+        if oos:
+            cur.execute("UPDATE products SET in_stock = FALSE WHERE id = ANY(%s) AND in_stock", (oos,))
+            if cur.rowcount:
+                print(f"  marked out of stock: {cur.rowcount} products the feed flags as out of stock")
             cur.connection.commit()
 
     if to_insert:
