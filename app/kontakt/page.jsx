@@ -2,6 +2,7 @@ import Footer from "@/components/Footer";
 import Navbar from "@/components/Navbar";
 
 export const metadata = {
+  alternates: { canonical: "/kontakt" },
   title: "Kontakt – Preisgucken",
   description: "Nehmen Sie Kontakt mit Preisgucken.de auf.",
 };

@@ -2,6 +2,7 @@ import Footer from "@/components/Footer";
 import Navbar from "@/components/Navbar";
 
 export const metadata = {
+  alternates: { canonical: "/impressum" },
   title: "Impressum – Preisgucken",
   description: "Impressum und Anbieterkennzeichnung von Preisgucken.de gemäß § 5 TMG.",
   robots: { index: true, follow: false },

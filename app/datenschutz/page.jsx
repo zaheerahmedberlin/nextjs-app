@@ -2,6 +2,7 @@ import Footer from "@/components/Footer";
 import Navbar from "@/components/Navbar";
 
 export const metadata = {
+  alternates: { canonical: "/datenschutz" },
   title: "Datenschutzerklärung – Preisgucken",
   description: "Datenschutzerklärung von Preisgucken.de gemäß DSGVO / GDPR.",
   robots: { index: true, follow: false },

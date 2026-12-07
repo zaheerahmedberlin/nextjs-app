@@ -3,6 +3,7 @@ import Footer from "@/components/Footer";
 import { safeJsonLd } from "@/lib/jsonLd";
 
 export const metadata = {
+  alternates: { canonical: "/so-funktioniert-es" },
   title: "So funktioniert's – Preisgucken",
   description: "Erfahren Sie, wie Preisgucken.de funktioniert. Kostenlos Preise vergleichen, bestes Angebot finden und beim günstigsten Händler kaufen.",
   keywords: [

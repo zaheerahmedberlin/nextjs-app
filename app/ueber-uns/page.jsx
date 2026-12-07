@@ -2,6 +2,7 @@ import Footer from "@/components/Footer";
 import Navbar from "@/components/Navbar";
 
 export const metadata = {
+  alternates: { canonical: "/ueber-uns" },
   title: "Über uns – Preisgucken",
   description: "Erfahren Sie mehr über Preisgucken.de – Ihre kostenlose Preissuchmaschine aus Deutschland.",
 };

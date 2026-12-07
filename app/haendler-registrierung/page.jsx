@@ -1,5 +1,6 @@
 // app/haendler-registrierung/page.jsx
 export const metadata = {
+  alternates: { canonical: "/haendler-registrierung" },
   title: "Händler-Registrierung – Produkte listen auf Preisgucken.de",
   description:
     "Registrieren Sie Ihr Unternehmen als Händler auf Preisgucken.de und präsentieren Sie Ihre Produkte Millionen deutschen Verbrauchern.",

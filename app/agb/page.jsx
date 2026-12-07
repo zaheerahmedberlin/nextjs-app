@@ -2,6 +2,7 @@ import Footer from "@/components/Footer";
 import Navbar from "@/components/Navbar";
 
 export const metadata = {
+  alternates: { canonical: "/agb" },
   title: "AGB – Preisgucken",
   description: "Allgemeine Geschäftsbedingungen von Preisgucken.de.",
   robots: { index: true, follow: false },
