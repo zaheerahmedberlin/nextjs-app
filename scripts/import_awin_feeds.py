@@ -1510,6 +1510,7 @@ def parse_row(row, is_darwin, url_field="aw_deep_link", category_field="merchant
 # Pilot for the offer comparison: store the EAN for the shops whose catalogues
 # overlap most, so the same product can later be matched across shops.
 EAN_VENDORS = {"0815 DE", "Contorion DE", "Wietholt DE"}
+EAN_SEEN = {}  # EAN_REPORT run: ean -> {vendor names}
 
 
 def with_ean_columns(feed_url):
@@ -1713,7 +1714,8 @@ def import_vendor(cur, vendor_id, vendor_name, feed_url):
             print("  ERROR: feed_url needs AWIN_FEED_APIKEY but it's not set")
             return None  # None = this vendor failed (0 = fine, nothing changed)
         feed_url = feed_url.replace("{AWIN_FEED_APIKEY}", apikey)
-    want_ean = vendor_name in EAN_VENDORS
+    ean_report = os.environ.get("EAN_REPORT") == "1"
+    want_ean = vendor_name in EAN_VENDORS or ean_report
     if want_ean:
         feed_url = with_ean_columns(feed_url)
     try:
@@ -1816,6 +1818,17 @@ def import_vendor(cur, vendor_id, vendor_name, feed_url):
         stale_ids, stale_note = find_stale(cur, vendor_id, vendor_name, parsed_by_url, row_limit)
         if retire_report:
             return 0  # read-only: nothing below runs
+    if ean_report:
+        # Read-only: how many of the products already on the site would get a
+        # valid EAN from this feed, and how many of those EANs other shops share.
+        on_site = [(u, v[5]) for u, v in parsed_by_url.items() if u in existing_by_url]
+        with_ean = [(u, e) for u, e in on_site if e]
+        for u, e in with_ean:
+            EAN_SEEN.setdefault(e, set()).add(vendor_name)
+        print(f"  ean-coverage {vendor_name}: {len(existing_by_url)} products on site, {len(on_site)} in the feed, "
+              f"{len(with_ean)} of those with a valid EAN ({len(with_ean) / max(len(on_site), 1):.0%}), "
+              f"{len({e for _, e in with_ean})} distinct EANs")
+        return 0
     if os.environ.get("GAP_REPORT") == "1":
         gap_report(cur, vendor_id, vendor_name, rows, is_darwin, url_field, category_field, brand_field,
                    skip_currency_check, override, parsed_by_url)
@@ -1978,6 +1991,28 @@ def main():
             print(f"  ERROR processing {vendor_name}: {e}")
             failed.append(vendor_name)
 
+    if os.environ.get("EAN_REPORT") == "1":
+        import collections
+        # vendors that are not feed vendors (0815, Contorion) already have EANs stored
+        try:
+            c2 = connect()
+            with c2.cursor() as cur2:
+                cur2.execute("""SELECT p.ean, v.name FROM products p JOIN vendors v ON v.id = p.vendor_id
+                                WHERE p.ean IS NOT NULL AND p.is_active AND p.in_stock
+                                  AND (v.feed_url IS NULL OR v.feed_url = '')""")
+                for e, n in cur2.fetchall():
+                    EAN_SEEN.setdefault(e, set()).add(n)
+            c2.close()
+        except Exception as ex:
+            print(f"  (could not add stored EANs: {ex})")
+        shared = {e: v for e, v in EAN_SEEN.items() if len(v) > 1}
+        per = collections.Counter(n for v in shared.values() for n in v)
+        print(f"\n  EAN overlap: {len(EAN_SEEN)} distinct EANs across the feeds, {len(shared)} sold by 2+ shops")
+        for n, c in per.most_common():
+            print(f"    {n:<28} {c} shared EANs")
+        pairs = collections.Counter(tuple(sorted(v)) for v in shared.values())
+        for pair, c in pairs.most_common(8):
+            print(f"    pair {' + '.join(pair)}: {c}")
     print(f"\nDone — {total} products imported/updated across {len(vendors) - len(failed)}/{len(vendors)} vendors")
     if failed:
         print(f"Failed vendors (not updated this run): {', '.join(failed)}")
