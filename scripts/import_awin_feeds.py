@@ -1186,6 +1186,22 @@ VENDOR_OVERRIDES = {
     # before meant the generic guesser (which only sees the last breadcrumb
     # segment) would have mis-routed most of this vendor's 35k+ products on
     # the very next nightly sync.
+    # Vendors connected to a feed in 2026-12 after months without any refresh.
+    # Their products were categorised by hand when onboarded, so an update must
+    # not recategorise them ("keep_category"); new rows get the vendor's most
+    # common existing category.
+    "100% Pure DE/AT": {
+        "excluded_top_level": set(), "excluded_substrings": set(), "excluded_title_substrings": set(),
+        "category_fn": lambda _category_text, _title=None: None, "keep_category": True,
+    },
+    "Imou DE": {
+        "excluded_top_level": set(), "excluded_substrings": set(), "excluded_title_substrings": set(),
+        "category_fn": lambda _category_text, _title=None: None, "keep_category": True,
+    },
+    "Van Tjalle en Jasper NL": {
+        "excluded_top_level": set(), "excluded_substrings": set(), "excluded_title_substrings": set(),
+        "category_fn": lambda _category_text, _title=None: None, "keep_category": True,
+    },
     "Wietholt DE": {
         "excluded_top_level": set(),
         "excluded_substrings": set(),
@@ -1519,6 +1535,7 @@ EAN_VENDORS = {
     "babymarkt DE", "Cosmetière", "Sportspar DE", "Baker Ross DE", "Tink DE", "Pinolino DE",
     "Acer DE", "DeubaXXL", "Smartwatcharmbaender DE", "ESR Tech (EU)", "Dowinx", "BlazeVideo DE",
     "Earfun, Inc", "iHoverboard DE", "isinwheel.DE",
+    "100% Pure DE/AT", "Imou DE", "Van Tjalle en Jasper NL",
 }
 EAN_SEEN = {}  # EAN_REPORT run: ean -> {vendor names}
 
@@ -1843,6 +1860,13 @@ def import_vendor(cur, vendor_id, vendor_name, feed_url):
         gap_report(cur, vendor_id, vendor_name, rows, is_darwin, url_field, category_field, brand_field,
                    skip_currency_check, override, parsed_by_url)
         return 0  # read-only
+    keep_category = bool(override and override.get("keep_category"))
+    default_category = None
+    if keep_category:
+        cur.execute("""SELECT category_id FROM products WHERE vendor_id = %s AND category_id IS NOT NULL
+                       GROUP BY category_id ORDER BY count(*) DESC LIMIT 1""", (vendor_id,))
+        r = cur.fetchone()
+        default_category = r[0] if r else None
     url_of = {i: u for u, i in existing_by_url.items()}
     to_update = []  # (id, price, title, image, category_id, desc, ean)
     to_insert = []  # (title, desc, image, price, url, vendor_id, category_id, ean, title, desc)
@@ -1853,12 +1877,13 @@ def import_vendor(cur, vendor_id, vendor_name, feed_url):
         elif track_stock and not stock_by_url.get(url):
             skipped += 1  # out of stock and not on the site yet: do not add it
         else:
-            to_insert.append((title, desc, image, price, url, vendor_id, category_id, ean, title, desc))
+            to_insert.append((title, desc, image, price, url, vendor_id,
+                              category_id if category_id is not None else default_category, ean, title, desc))
 
     if to_update:
         execute_values(cur, """
             UPDATE products AS p SET
-                price = v.price, title = v.title, image = v.image, category_id = v.category_id,
+                price = v.price, title = v.title, image = v.image, category_id = """ + ("p.category_id" if keep_category else "v.category_id") + """,
                 description = v.descr, ean = COALESCE(v.ean, p.ean),
                 search_vector = to_tsvector('german', unaccent(coalesce(v.title,'')||' '||coalesce(v.descr,'')))
             FROM (VALUES %s) AS v(id, price, title, image, category_id, descr, ean)
