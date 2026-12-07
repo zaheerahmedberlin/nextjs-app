@@ -72,9 +72,17 @@ export default function ProductGrid({ products, onOpenProduct, onBuy, formatPric
             <div className={`card h-100 shadow-sm ${!product.is_active ? "opacity-50" : ""}`}>
               {/* ── Out of stock badge ── */}
               <div className="position-relative">
-                <div style={{ opacity: product.in_stock ? 1 : 0.5 }}>
-                  <ProductImage src={product.image} alt={`${product.title} – Preisvergleich`} height={150} priority={index === 0} />
-                </div>
+                <Link
+                  href={`/produkt/${product.id}`}
+                  className="d-block"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div style={{ opacity: product.in_stock ? 1 : 0.5 }}>
+                    <ProductImage src={product.image} alt={`${product.title} – Preisvergleich`} height={150} priority={index === 0} />
+                  </div>
+                </Link>
                 {/* ── 30-day-low badge: only after a real price drop ── */}
                 {priceTrend(product.price, product.price_30d_min, product.price_30d_max) === "low" && (
                   <span
@@ -195,15 +203,6 @@ export default function ProductGrid({ products, onOpenProduct, onBuy, formatPric
                       Nicht verfügbar
                     </button>
                   )}
-                  <Link
-                    href={`/produkt/${product.id}`}
-                    className="btn btn-sm flex-grow-1"
-                    style={{ background: "#1A3A6B", color: "#fff", fontSize: "0.72rem" }}
-                    title="Preisverlauf ansehen"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    Preisverlauf
-                  </Link>
                 </div>
               </div>
             </div>
