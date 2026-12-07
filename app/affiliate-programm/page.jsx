@@ -2,6 +2,7 @@ import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 
 export const metadata = {
+  alternates: { canonical: "/affiliate-programm" },
   title: "Affiliate-Programm – Preisgucken",
   description: "Listen Sie Ihre Produkte auf Preisgucken.de. Nur legal registrierte Händler aus Deutschland. Jetzt Partner werden.",
 };
