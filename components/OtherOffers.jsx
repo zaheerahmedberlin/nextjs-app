@@ -38,7 +38,10 @@ export default function OtherOffers({ product, offers }) {
         {offers.map((o, i) => {
           const price = parseFloat(o.price);
           const diff = price - own;
-          const isBest = price <= bestPrice;
+          // No "Bester Preis" on a shop that merely ties this page's own offer
+          // ("günstigste" above and "Bester Preis" here would contradict).
+          const tiesOwn = ownCounts && Math.abs(diff) < 0.005;
+          const isBest = price <= bestPrice && !tiesOwn;
           return (
             <li
               key={o.id}
