@@ -52,6 +52,12 @@ case "${SSH_ORIGINAL_COMMAND:-}" in
     # of staying NULL. Safe to re-run any time (idempotent upsert).
     exec ./scripts/.venv/bin/python3 scripts/backfill_category_price_stats.py
     ;;
+  ean-coverage)
+    # Read-only: per feed vendor, how many products already on the site would
+    # get a valid EAN from the feed, and how many EANs other shops share.
+    export EAN_REPORT=1
+    exec ./scripts/.venv/bin/python3 scripts/import_awin_feeds.py
+    ;;
   ean-report)
     # Read-only: what refresh-manual would change, and shared EANs.
     exec ./scripts/.venv/bin/python3 scripts/refresh_manual_vendors.py
