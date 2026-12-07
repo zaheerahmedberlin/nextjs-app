@@ -4,7 +4,6 @@ import Link from "next/link";
 import PriceDisplay from "@/components/PriceDisplay";
 import ProductImage from "@/components/ProductImage";
 import { priceTrend } from "@/lib/priceTrend";
-import { buildAffiliateUrl } from "@/lib/affiliate";
 import { safeJsonLd } from "@/lib/jsonLd";
 
 function ProductSchema({ product }) {
@@ -182,17 +181,15 @@ export default function ProductGrid({ products, onOpenProduct, onBuy, formatPric
 
                 <div className="d-flex flex-wrap gap-1 mt-1">
                   {product.in_stock && product.is_active ? (
-                    <a
-                      href={buildAffiliateUrl(product.url, product.vendor)}
-                      target="_blank"
-                      rel="noopener sponsored"
-                      onClick={(e) => { e.stopPropagation(); onBuy && onBuy(product); }}
+                    <Link
+                      href={`/produkt/${product.id}`}
                       className="btn btn-sm btn-offer flex-grow-1"
-                      aria-label={`${product.title} beim Händler ansehen – ${formatPrice(product.price)}`}
+                      aria-label={`${product.title} – Preise vergleichen, ab ${formatPrice(product.price)}`}
                       style={{ fontSize: "0.72rem" }}
+                      onClick={(e) => e.stopPropagation()}
                     >
-                      Zum Angebot →
-                    </a>
+                      Preise vergleichen →
+                    </Link>
                   ) : (
                     <button
                       className="btn btn-sm btn-outline-secondary flex-grow-1"
