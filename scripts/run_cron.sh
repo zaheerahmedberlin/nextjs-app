@@ -2376,6 +2376,19 @@ with conn.cursor() as cur:
     # how they match what is on the site. Writes nothing.
     exec ./scripts/.venv/bin/python3 scripts/onboard_feeds_report.py
     ;;
+  connect-feeds)
+    # Read-only check of the feeds for vendors no job refreshes (group A).
+    exec ./scripts/.venv/bin/python3 scripts/connect_feeds.py
+    ;;
+  connect-feeds-apply)
+    # Stores feed_url for the vendors whose checks pass.
+    exec ./scripts/.venv/bin/python3 scripts/connect_feeds.py --apply
+    ;;
+  import-vendor:*)
+    # "import-vendor:<name>": normal import of that ONE vendor (no retiring).
+    export VENDOR_FILTER="${SSH_ORIGINAL_COMMAND#import-vendor:}"
+    exec ./scripts/.venv/bin/python3 scripts/import_awin_feeds.py
+    ;;
   feed-urls-report)
     # Read-only: stored feed id/format per feed vendor (key never printed).
     exec ./scripts/.venv/bin/python3 scripts/feed_urls_report.py
