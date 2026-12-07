@@ -139,7 +139,7 @@ export default function CategoryProductGrid({ slug, categoryName, initialProduct
                         href={`/produkt/${p.id}`}
                         className="btn btn-sm btn-offer w-100 mt-auto"
                       >
-                        Zum Angebot →
+                        Preise vergleichen →
                       </a>
                     </div>
                   </div>
