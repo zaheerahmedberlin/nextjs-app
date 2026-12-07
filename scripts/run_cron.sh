@@ -2371,6 +2371,11 @@ with conn.cursor() as cur:
     export EXTRA_FEEDS="46331,5257"
     exec ./scripts/.venv/bin/python3 scripts/import_awin_feeds.py
     ;;
+  onboard-feeds-report)
+    # Read-only: for the never-refreshed vendors, which AWIN feeds exist and
+    # how they match what is on the site. Writes nothing.
+    exec ./scripts/.venv/bin/python3 scripts/onboard_feeds_report.py
+    ;;
   feed-urls-report)
     # Read-only: stored feed id/format per feed vendor (key never printed).
     exec ./scripts/.venv/bin/python3 scripts/feed_urls_report.py
