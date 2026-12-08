@@ -2,7 +2,7 @@ name: Sync AWIN Product Feeds
 
 on:
   schedule:
-    - cron: "0 2 * * *"  # Every day at 2am UTC
+    - cron: "5 1 * * *"  # 01:05 UTC = 02:05 Berlin in winter (03:05 in summer). Off the :00/:30 marks, where GitHub delays scheduled runs the most (the old 02:00 run started 10-12h late)
   workflow_dispatch:       # Allow manual trigger from GitHub UI
 
 # A manual dispatch that lands close to the scheduled run (or two manual
