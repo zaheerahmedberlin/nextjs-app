@@ -25,6 +25,8 @@ SPECS = {
     # vendor name: (feed id, minimum share of stored active products matched after relinking)
     "Happy Lamps DE": ("F508", 0.85),
     "SIRUI Optical": ("F4133", 0.6),
+    # old per-page rows are retired afterwards (the feed has one row per variant)
+    "ieGeek DE": ("F4214", 0.0),
 }
 DARWIN = "https://ui.awin.com/productdata-darwin-download/publisher/{pub}/{key}/1/feed/{fid}.csv.gz"
 

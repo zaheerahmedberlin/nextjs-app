@@ -17,16 +17,22 @@ from fix_feed_urls import fetch, mask
 from import_awin_feeds import connect
 
 # vendor name -> AWIN feed id (classic format)
+# vendor name -> (feed id, minimum share of stored active products matched by link)
+MIN_LINK_MATCH = 0.85  # default share of stored active products whose link is in the feed
+
+# vendor name -> (feed id, minimum share of stored active products matched by link)
 FEEDS = {
-    "100% Pure DE/AT": "93600",
-    "Imou DE": "115907",
-    "Van Tjalle en Jasper NL": "83659",
+    "100% Pure DE/AT": ("93600", MIN_LINK_MATCH),
+    "Imou DE": ("115907", MIN_LINK_MATCH),
+    "Van Tjalle en Jasper NL": ("83659", MIN_LINK_MATCH),
+    # Feeds that list only buyable items: products not in them are retired afterwards
+    "Stan Ray EU": ("116641", 0.2),
+    "Venchi DE": ("96660", 0.3),
 }
 COLUMNS = ("aw_deep_link,product_name,aw_image_url,merchant_image_url,description,merchant_category,"
            "search_price,currency,in_stock,aw_product_id")
 URL = ("https://productdata.awin.com/datafeed/download/apikey/{key}/language/de/fid/{fid}/columns/" + COLUMNS +
        "/format/csv/delimiter/%2C/compression/gzip/adultcontent/1/")
-MIN_LINK_MATCH = 0.85  # share of stored active products whose link is in the feed
 
 
 def main():
@@ -38,7 +44,7 @@ def main():
         sys.exit("AWIN_FEED_APIKEY is not set")
     conn = connect()
     with conn.cursor() as cur:
-        for name, fid in FEEDS.items():
+        for name, (fid, min_share) in FEEDS.items():
             print(f"\n== {name} (feed {fid})")
             cur.execute("SELECT id, feed_url FROM vendors WHERE name = %s", (name,))
             row = cur.fetchone()
@@ -68,7 +74,7 @@ def main():
             problems = []
             if currencies != {"EUR"}:
                 problems.append(f"prices not all EUR: {sorted(currencies)}")
-            if share < MIN_LINK_MATCH:
+            if share < min_share:
                 problems.append(f"only {share:.0%} of stored links match")
             if problems:
                 print("  NOT connecting: " + "; ".join(problems)); continue
