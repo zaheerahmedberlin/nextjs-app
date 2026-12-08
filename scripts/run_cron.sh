@@ -2478,6 +2478,51 @@ with conn.cursor() as cur:
         print('created idx_products_ean')
 "
     ;;
+  run-migration:*)
+    # Generic, reusable migration runner: "run-migration:<filename>". The
+    # deploy pipeline (deploy.sh) has no migration step of its own — it's
+    # git reset --hard + npm ci + npm run build + restart, nothing else —
+    # so a deploy whose code queries a new column lands before that column
+    # exists in production, 500ing every live page that touches it the
+    # moment it runs. Run the matching migration by hand with this, verify
+    # it landed, THEN merge/deploy the PR that depends on it.
+    # Every file under db/migrations is written to be idempotent (IF NOT
+    # EXISTS / WHERE ... IS NULL), so running the same one twice is always
+    # safe. Filename validated against a strict pattern before it ever
+    # touches a filesystem path.
+    MIGRATION_ARG="${SSH_ORIGINAL_COMMAND#run-migration:}"
+    if [[ ! "$MIGRATION_ARG" =~ ^[0-9]{3}_[a-zA-Z0-9_]+\.sql$ ]]; then
+      echo "Rejected: invalid migration filename '$MIGRATION_ARG'" >&2
+      exit 1
+    fi
+    MIGRATION_PATH="db/migrations/$MIGRATION_ARG"
+    if [[ ! -f "$MIGRATION_PATH" ]]; then
+      echo "Rejected: migration file not found on disk: $MIGRATION_PATH (deploy the PR that adds it first)" >&2
+      exit 1
+    fi
+    ./scripts/.venv/bin/python3 -c "
+import os, psycopg2
+with open('$MIGRATION_PATH') as f:
+    sql = f.read()
+conn = psycopg2.connect(os.environ['DATABASE_URL'])
+conn.autocommit = True
+with conn.cursor() as cur:
+    cur.execute(sql)
+print('Applied migration: $MIGRATION_ARG')
+"
+    ;;
+  vendors-source-check)
+    # Read-only: confirms migration 009 landed and shows the current
+    # source breakdown before merging anything that depends on it.
+    ./scripts/.venv/bin/python3 -c "
+import os, psycopg2
+conn = psycopg2.connect(os.environ['DATABASE_URL'])
+with conn.cursor() as cur:
+    cur.execute('SELECT source, COUNT(*) FROM vendors GROUP BY source ORDER BY source')
+    for source, count in cur.fetchall():
+        print(f'{source}: {count}')
+"
+    ;;
   *)
     echo "Rejected: unknown job '${SSH_ORIGINAL_COMMAND:-<empty>}'" >&2
     exit 1
