@@ -11,6 +11,13 @@ import { createHash } from "crypto";
 import { buildAffiliateUrl } from "@/lib/affiliate";
 import { isDirect } from "@/lib/vendorSource";
 
+// HEAD falls through to GET in the App Router unless a HEAD handler
+// exists — an uptime monitor or link checker doing HEAD would otherwise
+// trigger a real billable click for a request no visitor ever made.
+export async function HEAD() {
+  return new NextResponse(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+}
+
 export async function GET(request, { params }) {
   const fallback = new URL("/", request.url);
   const productId = parseInt(params.productId);
@@ -18,7 +25,7 @@ export async function GET(request, { params }) {
 
   try {
     const result = await query(
-      `SELECT p.id, p.url, p.vendor, p.vendor_id, v.source
+      `SELECT p.id, p.url, p.vendor_id, v.name AS vendor, v.source
        FROM products p
        LEFT JOIN vendors v ON v.id = p.vendor_id
        WHERE p.id = $1`,
@@ -28,12 +35,13 @@ export async function GET(request, { params }) {
     if (!product || !product.url) return NextResponse.redirect(fallback);
 
     const destination = buildAffiliateUrl(product.url, product.vendor);
+    const headers = { "Cache-Control": "no-store" };
 
     // Pages only ever build a /go link for source='direct'. If one somehow
     // arrives here for a network vendor anyway, just send them on untracked
     // — that network is the real ledger, not us.
     if (!isDirect(product.source)) {
-      return NextResponse.redirect(destination);
+      return NextResponse.redirect(destination, { headers });
     }
 
     const forwarded = request.headers.get("x-forwarded-for");
@@ -47,7 +55,7 @@ export async function GET(request, { params }) {
       [product.id, product.vendor_id, product.url, ipHash, userAgent]
     );
 
-    return NextResponse.redirect(destination);
+    return NextResponse.redirect(destination, { headers });
   } catch (err) {
     console.error("/go redirect error:", err);
     return NextResponse.redirect(fallback);

@@ -8,6 +8,12 @@ import { NextResponse } from "next/server";
 import { createHash } from "crypto";
 import { isDirect } from "@/lib/vendorSource";
 
+// HEAD falls through to GET in the App Router unless a HEAD handler
+// exists — see app/go/[productId]/route.js for why that matters here.
+export async function HEAD() {
+  return new NextResponse(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+}
+
 export async function GET(request, { params }) {
   const fallback = new URL("/gutscheine", request.url);
   const couponId = parseInt(params.couponId);
@@ -24,8 +30,10 @@ export async function GET(request, { params }) {
     const coupon = result.rows[0];
     if (!coupon || !coupon.tracking_url) return NextResponse.redirect(fallback);
 
+    const headers = { "Cache-Control": "no-store" };
+
     if (!isDirect(coupon.source)) {
-      return NextResponse.redirect(coupon.tracking_url);
+      return NextResponse.redirect(coupon.tracking_url, { headers });
     }
 
     const forwarded = request.headers.get("x-forwarded-for");
@@ -39,7 +47,7 @@ export async function GET(request, { params }) {
       [coupon.vendor_id, coupon.tracking_url, ipHash, userAgent]
     );
 
-    return NextResponse.redirect(coupon.tracking_url);
+    return NextResponse.redirect(coupon.tracking_url, { headers });
   } catch (err) {
     console.error("/go/coupon redirect error:", err);
     return NextResponse.redirect(fallback);
