@@ -2407,6 +2407,15 @@ with conn.cursor() as cur:
     # Relinks title-matched products to the feed's links and stores feed_url.
     exec ./scripts/.venv/bin/python3 scripts/relink_feeds.py --apply
     ;;
+  deactivate-products:*|deactivate-products-apply:*)
+    # Allow-listed vendors only (see the script): "<vendor>|<ids>", verified dead
+    # from another machine. The value is only ever used as data.
+    case "$SSH_ORIGINAL_COMMAND" in
+      deactivate-products-apply:*) export DEACTIVATE_APPLY=1; export DEACTIVATE_SPEC="${SSH_ORIGINAL_COMMAND#deactivate-products-apply:}" ;;
+      *) export DEACTIVATE_SPEC="${SSH_ORIGINAL_COMMAND#deactivate-products:}" ;;
+    esac
+    exec ./scripts/.venv/bin/python3 scripts/deactivate_products.py
+    ;;
   feed-urls-report)
     # Read-only: stored feed id/format per feed vendor (key never printed).
     exec ./scripts/.venv/bin/python3 scripts/feed_urls_report.py
