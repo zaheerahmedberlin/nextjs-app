@@ -2,7 +2,7 @@ name: Daily Price History Snapshot
 
 on:
   schedule:
-    - cron: "0 4 * * *"  # Every day at 4:00am UTC (after AWIN sync at 2am)
+    - cron: "0 4 * * *"  # Every day at 4:00am UTC (after the AWIN sync, which starts 01:05 UTC)
   workflow_dispatch:       # Allow manual trigger
 
 # 2026-09: runs via SSH against the netcup box's own scripts/run_cron.sh
