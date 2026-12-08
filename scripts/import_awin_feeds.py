@@ -1233,6 +1233,10 @@ VENDOR_OVERRIDES = {
         "excluded_top_level": set(), "excluded_substrings": set(), "excluded_title_substrings": set(),
         "category_fn": lambda _category_text, _title=None: None, "keep_category": True,
     },
+    "Indevolt DE": {
+        "excluded_top_level": set(), "excluded_substrings": set(), "excluded_title_substrings": set(),
+        "category_fn": lambda _category_text, _title=None: None, "keep_category": True,
+    },
     "Happy Lamps DE": {
         "excluded_top_level": set(), "excluded_substrings": set(), "excluded_title_substrings": set(),
         "category_fn": lambda _category_text, _title=None: None, "keep_category": True,
@@ -1579,7 +1583,7 @@ EAN_VENDORS = {
     "Acer DE", "DeubaXXL", "Smartwatcharmbaender DE", "ESR Tech (EU)", "Dowinx", "BlazeVideo DE",
     "Earfun, Inc", "iHoverboard DE", "isinwheel.DE",
     "100% Pure DE/AT", "Imou DE", "Van Tjalle en Jasper NL", "Happy Lamps DE", "SIRUI Optical",
-    "Stan Ray EU", "Venchi DE", "ieGeek DE",
+    "Stan Ray EU", "Venchi DE", "ieGeek DE", "Amazgifts DE", "Indevolt DE",
 }
 _CATEGORY_IDS = {}  # category name -> id cache (per run)
 EAN_SEEN = {}  # EAN_REPORT run: ean -> {vendor names}
@@ -1685,7 +1689,7 @@ RESTORE_IN_STOCK_VENDORS = {
     # Connected to feeds 2026-12-07: stock (in_stock / availability) follows the
     # feed every night, not only in retire runs.
     "100% Pure DE/AT", "Imou DE", "Van Tjalle en Jasper NL", "Happy Lamps DE", "SIRUI Optical",
-    "Stan Ray EU", "Venchi DE", "ieGeek DE",
+    "Stan Ray EU", "Venchi DE", "ieGeek DE", "Amazgifts DE", "Indevolt DE",
 }
 
 

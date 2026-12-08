@@ -28,6 +28,10 @@ FEEDS = {
     # Feeds that list only buyable items: products not in them are retired afterwards
     "Stan Ray EU": ("116641", 0.2),
     "Venchi DE": ("96660", 0.3),
+    # AWIN last imported these two feeds on 2026-05-15; prices equal ours, so nothing is lost and
+    # they refresh automatically when AWIN does.
+    "Amazgifts DE": ("95497", MIN_LINK_MATCH),
+    "Indevolt DE": ("101582", MIN_LINK_MATCH),
 }
 COLUMNS = ("aw_deep_link,product_name,aw_image_url,merchant_image_url,description,merchant_category,"
            "search_price,currency,in_stock,aw_product_id")
