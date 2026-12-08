@@ -1,13 +1,20 @@
 // GET  — used by newsletter email links: looks the product up by its own
 // id and redirects to its own stored URL. Never trusts a client-supplied
 // target (an earlier version read a `redirect` query param, which would
-// have been an open redirect once a GET handler existed at all).
+// have been an open redirect once a GET handler existed at all). Only
+// records a click for source='direct' vendors — network vendors (AWIN
+// etc.) are never billed off this table, so there is nothing to record
+// for them, same rule as /go.
 // POST — used by on-site buttons: records a click and echoes back the URL
 // the caller already has, so the caller can navigate there itself.
+//
+// Depends on vendors.source (migration 009) existing in production —
+// run that migration before this deploys.
 import { query } from "@/lib/db";
 import { NextResponse } from "next/server";
 import { createHash } from "crypto";
 import { buildAffiliateUrl } from "@/lib/affiliate";
+import { isDirect } from "@/lib/vendorSource";
 
 async function recordClick(request, { productId, vendorId, url }) {
   // Hash the IP for privacy (GDPR) — never store raw IP
@@ -23,6 +30,14 @@ async function recordClick(request, { productId, vendorId, url }) {
   );
 }
 
+// HEAD falls through to GET in the App Router unless a HEAD handler exists
+// — an uptime monitor or link checker doing HEAD would otherwise redirect
+// and (for a direct vendor) record a real click for a request no visitor
+// ever made.
+export async function HEAD() {
+  return new NextResponse(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+}
+
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const id = searchParams.get("id");
@@ -31,15 +46,20 @@ export async function GET(request) {
 
   try {
     const result = await query(
-      `SELECT id, url, vendor, vendor_id FROM products WHERE id = $1`,
+      `SELECT p.id, p.url, p.vendor_id, v.name AS vendor, v.source AS vendor_source
+       FROM products p
+       LEFT JOIN vendors v ON v.id = p.vendor_id
+       WHERE p.id = $1`,
       [id]
     );
     const product = result.rows[0];
     if (!product || !product.url) return NextResponse.redirect(fallback);
 
     const destination = buildAffiliateUrl(product.url, product.vendor);
-    await recordClick(request, { productId: product.id, vendorId: product.vendor_id, url: product.url });
-    return NextResponse.redirect(destination);
+    if (isDirect(product.vendor_source)) {
+      await recordClick(request, { productId: product.id, vendorId: product.vendor_id, url: product.url });
+    }
+    return NextResponse.redirect(destination, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     console.error("Track click (GET) error:", err);
     return NextResponse.redirect(fallback);
