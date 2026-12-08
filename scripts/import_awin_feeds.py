@@ -798,10 +798,22 @@ def guess_sportspar_category(merchant_category, title=None):
 # jewelry and has no better-fitting category, so it's left alone rather
 # than forced somewhere wrong.
 def guess_amazgifts_category(merchant_category, title=None):
+    """Amazgifts (personalised jewellery): by title keywords; returns a category
+    NAME that import_vendor resolves to an id. Re-written 2026-12-08: the old
+    version fell back to the generic guess_category, which put 2,825 of 2,933
+    products into Sonstiges when the vendor was connected to its feed."""
     t = (title or '').lower()
-    if 'perlenkettenzubehör' in t or ('perlenkette' in t and 'zubehör' in t):
-        return 82  # Halsketten
-    return guess_category(merchant_category, title)
+    if re.search(r"schlüsselanhänger|schluesselanhaenger|keychain|schlüsselring|autoschlüssel", t):
+        return "Schlüsselanhänger"
+    if re.search(r"\b(nachtlicht|nachtlichter|lampe|lampen|linienlicht)", t) and not re.search(r"kette|ring\b|armband", t):
+        return "Leuchten"
+    if re.search(r"armbänd|armband|armreif|bracelet|manschette|fußkette|fusskette", t):
+        return "Armbänder"
+    if re.search(r"ring\b|ringe\b|ehering|verlobungsring|fingerring|partnerring", t) and "halskette" not in t:
+        return "Ringe"
+    if re.search(r"halskette|kette|anhänger|collier|medaillon|necklace|pendant|perlen", t):
+        return "Halsketten"
+    return "Sonstiges"
 
 # Kohl DE — 5 combined AWIN data feeds (Harley-Davidson, BMW Motorrad,
 # a multi-brand touring feed, AC Schnitzer, and Wunderlich) under one
