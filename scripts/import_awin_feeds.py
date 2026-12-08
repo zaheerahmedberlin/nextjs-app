@@ -1165,6 +1165,29 @@ def guess_wietholt_category(merchant_category, title=None):
         return 270  # Papier & Schreibwaren -- final generic-office-supplies fallback
     return 270  # same fallback for the true long tail with no useful token at all
 
+def guess_stanray_category_name(_category_text, title=None):
+    """Stan Ray (workwear): category by title keywords; returns a category NAME
+    that import_vendor resolves to an id (None = vendor's most common category)."""
+    t = (title or "").lower()
+    if re.search(r"\bshorts?\b", t):
+        return "Herrenshorts"
+    if re.search(r"jacket|\bcoat\b|anorak|parka|blouson|overshirt jac", t):
+        return "Herrenjacken"
+    if re.search(r"hoodie|hooded|sweatshirt|crew sweat|\bsweat\b", t):
+        return "Hoodies"
+    if re.search(r"cardigan|\bknit|sweater|jumper", t):
+        return "Herrenstrickjacken"
+    if re.search(r"\btee\b|t-shirt|\bt shirt|pocket tee|\blong sleeve tee", t):
+        return "T-Shirts"
+    if re.search(r"shirt", t):
+        return "Hemden"
+    if re.search(r"pant|jean|denim|trouser|chino|cargo|\bwide 5\b|big job|\bfatigue|\bcord\b", t):
+        return "Hosen"
+    if re.search(r"\bcap\b|\bhat\b|belt|sock|beanie|\bbag\b|scarf|glove|bandana|apron", t):
+        return "Herrenaccessoires"
+    return None
+
+
 VENDOR_OVERRIDES = {
     # Toputure US — feed prices are labeled USD, but confirmed 2026-09-17
     # that toputure.com/en-de charges the identical face-value number in
@@ -1195,6 +1218,18 @@ VENDOR_OVERRIDES = {
         "category_fn": lambda _category_text, _title=None: None, "keep_category": True,
     },
     "Imou DE": {
+        "excluded_top_level": set(), "excluded_substrings": set(), "excluded_title_substrings": set(),
+        "category_fn": lambda _category_text, _title=None: None, "keep_category": True,
+    },
+    "Stan Ray EU": {
+        "excluded_top_level": set(), "excluded_substrings": set(), "excluded_title_substrings": set(),
+        "category_fn": guess_stanray_category_name, "keep_category": True,
+    },
+    "Venchi DE": {
+        "excluded_top_level": set(), "excluded_substrings": set(), "excluded_title_substrings": set(),
+        "category_fn": lambda _category_text, _title=None: None, "keep_category": True,
+    },
+    "ieGeek DE": {
         "excluded_top_level": set(), "excluded_substrings": set(), "excluded_title_substrings": set(),
         "category_fn": lambda _category_text, _title=None: None, "keep_category": True,
     },
@@ -1544,7 +1579,9 @@ EAN_VENDORS = {
     "Acer DE", "DeubaXXL", "Smartwatcharmbaender DE", "ESR Tech (EU)", "Dowinx", "BlazeVideo DE",
     "Earfun, Inc", "iHoverboard DE", "isinwheel.DE",
     "100% Pure DE/AT", "Imou DE", "Van Tjalle en Jasper NL", "Happy Lamps DE", "SIRUI Optical",
+    "Stan Ray EU", "Venchi DE", "ieGeek DE",
 }
+_CATEGORY_IDS = {}  # category name -> id cache (per run)
 EAN_SEEN = {}  # EAN_REPORT run: ean -> {vendor names}
 
 
@@ -1648,6 +1685,7 @@ RESTORE_IN_STOCK_VENDORS = {
     # Connected to feeds 2026-12-07: stock (in_stock / availability) follows the
     # feed every night, not only in retire runs.
     "100% Pure DE/AT", "Imou DE", "Van Tjalle en Jasper NL", "Happy Lamps DE", "SIRUI Optical",
+    "Stan Ray EU", "Venchi DE", "ieGeek DE",
 }
 
 
@@ -1831,6 +1869,12 @@ def import_vendor(cur, vendor_id, vendor_name, feed_url):
                 skipped += 1
                 continue
             category_id = override["category_fn"](parsed["category_text"], title)
+            if isinstance(category_id, str):  # a category NAME: resolve once per run
+                if category_id not in _CATEGORY_IDS:
+                    cur.execute("SELECT id FROM categories WHERE name = %s ORDER BY id LIMIT 1", (category_id,))
+                    r = cur.fetchone()
+                    _CATEGORY_IDS[category_id] = r[0] if r else None
+                category_id = _CATEGORY_IDS[category_id]
         else:
             category_id = guess_category(parsed["category_text"], title)
 
