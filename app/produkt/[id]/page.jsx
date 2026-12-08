@@ -9,6 +9,7 @@ import OtherOffers from "@/components/OtherOffers";
 import { getOtherOffers } from "@/lib/offers";
 import PriceAlarmFormClient from "@/components/PriceAlarmFormClient";
 import { buildAffiliateUrl } from "@/lib/affiliate";
+import { isDirect } from "@/lib/vendorSource";
 import { safeJsonLd } from "@/lib/jsonLd";
 
 // ISR instead of fully dynamic per-request rendering — with ~454k product
@@ -85,7 +86,7 @@ async function getProduct(id) {
             p.price, p.old_price, p.currency,
             p.category, p.ean, p.in_stock, p.is_active,
             p.active_from, p.active_until, p.updated_at,
-            v.name AS vendor, v.logo_url AS vendor_logo,
+            v.name AS vendor, v.logo_url AS vendor_logo, v.source AS vendor_source,
             c.slug AS category_slug, c.name AS category_name,
             (SELECT MIN(ph.price) FROM price_history ph
              WHERE ph.product_id = p.id
@@ -284,9 +285,9 @@ export default async function ProductDetailPage({ params }) {
             )}
 
             <a
-              href={buildAffiliateUrl(product.url, product.vendor)}
+              href={isDirect(product.vendor_source) ? `/go/${product.id}` : buildAffiliateUrl(product.url, product.vendor)}
               target="_blank"
-              rel="noopener sponsored"
+              rel={isDirect(product.vendor_source) ? "noopener sponsored nofollow" : "noopener sponsored"}
               className="btn fw-bold w-100 mb-2"
               style={{ background: "#F07D00", color: "#fff", borderRadius: 8, padding: "12px 0", fontSize: 16 }}
             >

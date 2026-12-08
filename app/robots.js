@@ -17,7 +17,10 @@ export default function robots() {
       {
         userAgent: "*",
         allow: "/",
-        disallow: ["/api/", "/_next/", "/admin/"],
+        // /go/ is the server-side redirect for direct/CPC vendor clicks —
+        // never worth crawling, and disallowing it keeps it out of any
+        // referrer/analytics confusion with real content pages.
+        disallow: ["/api/", "/_next/", "/admin/", "/go/"],
       },
     ],
     sitemap: `${BASE_URL}/sitemap.xml`,

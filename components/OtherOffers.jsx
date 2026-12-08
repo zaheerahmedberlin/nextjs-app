@@ -1,4 +1,5 @@
 import { buildAffiliateUrl } from "@/lib/affiliate";
+import { isDirect } from "@/lib/vendorSource";
 
 const eur = (n) =>
   new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(n);
@@ -67,9 +68,9 @@ export default function OtherOffers({ product, offers }) {
                 )}
               </div>
               <a
-                href={buildAffiliateUrl(o.url, o.vendor)}
+                href={isDirect(o.vendor_source) ? `/go/${o.id}` : buildAffiliateUrl(o.url, o.vendor)}
                 target="_blank"
-                rel="noopener sponsored"
+                rel={isDirect(o.vendor_source) ? "noopener sponsored nofollow" : "noopener sponsored"}
                 className="btn btn-offer fw-bold"
                 style={{ flex: "0 0 auto" }}
               >

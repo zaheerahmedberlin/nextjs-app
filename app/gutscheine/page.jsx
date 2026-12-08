@@ -4,6 +4,7 @@ import { query } from "@/lib/db";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import CouponCodeButton from "@/components/CouponCodeButton";
+import { isDirect } from "@/lib/vendorSource";
 
 const BASE_URL = "https://www.preisgucken.de";
 
@@ -56,7 +57,7 @@ export default async function GutscheinePage() {
     const result = await query(`
       SELECT c.id, c.code, c.title, c.description, c.discount_type, c.discount_value,
              c.valid_from, c.valid_until, c.tracking_url,
-             v.name AS vendor_name, v.slug AS vendor_slug, v.logo_url AS vendor_logo
+             v.name AS vendor_name, v.slug AS vendor_slug, v.logo_url AS vendor_logo, v.source AS vendor_source
       FROM coupons c
       JOIN vendors v ON v.id = c.vendor_id AND v.is_active = TRUE
       WHERE c.is_active = TRUE
@@ -113,9 +114,9 @@ export default async function GutscheinePage() {
                         <p className="small text-muted mb-2">Gültig bis {formatDate(c.valid_until)}</p>
                       )}
                       <a
-                        href={c.tracking_url}
+                        href={isDirect(c.vendor_source) ? `/go/coupon/${c.id}` : c.tracking_url}
                         target="_blank"
-                        rel="noopener noreferrer sponsored"
+                        rel={isDirect(c.vendor_source) ? "noopener nofollow sponsored" : "noopener noreferrer sponsored"}
                         className="btn btn-sm btn-outline-secondary w-100"
                       >
                         Zum Shop →
