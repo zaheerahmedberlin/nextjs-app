@@ -2486,10 +2486,17 @@ with conn.cursor() as cur:
     # exists in production, 500ing every live page that touches it the
     # moment it runs. Run the matching migration by hand with this, verify
     # it landed, THEN merge/deploy the PR that depends on it.
-    # Every file under db/migrations is written to be idempotent (IF NOT
-    # EXISTS / WHERE ... IS NULL), so running the same one twice is always
-    # safe. Filename validated against a strict pattern before it ever
-    # touches a filesystem path.
+    #
+    # NOT every file under db/migrations is idempotent on its own — e.g.
+    # 001_price_history.sql and 008_winterkollektion.sql have plain INSERTs
+    # with no ON CONFLICT guard, so re-running them would duplicate data.
+    # schema_migrations tracks what's already been applied through this
+    # runner and refuses a repeat, rather than trusting every file to be
+    # safe to run twice. 001-008 are pre-seeded as already applied since
+    # they ran directly against production before this table existed.
+    #
+    # Filename validated against a strict pattern before it ever touches
+    # a filesystem path.
     MIGRATION_ARG="${SSH_ORIGINAL_COMMAND#run-migration:}"
     if [[ ! "$MIGRATION_ARG" =~ ^[0-9]{3}_[a-zA-Z0-9_]+\.sql$ ]]; then
       echo "Rejected: invalid migration filename '$MIGRATION_ARG'" >&2
@@ -2502,13 +2509,35 @@ with conn.cursor() as cur:
     fi
     ./scripts/.venv/bin/python3 -c "
 import os, psycopg2
-with open('$MIGRATION_PATH') as f:
-    sql = f.read()
 conn = psycopg2.connect(os.environ['DATABASE_URL'])
-conn.autocommit = True
 with conn.cursor() as cur:
-    cur.execute(sql)
-print('Applied migration: $MIGRATION_ARG')
+    cur.execute('''CREATE TABLE IF NOT EXISTS schema_migrations (
+        filename TEXT PRIMARY KEY, applied_at TIMESTAMPTZ DEFAULT NOW())''')
+    cur.execute('''INSERT INTO schema_migrations (filename) VALUES
+        ('001_create_tables.sql'), ('001_price_history.sql'),
+        ('002_active_schedule.sql'), ('003_vendor_uploads.sql'),
+        ('004_b2b_registrations.sql'), ('005_coupons.sql'),
+        ('006_coupons_unique_code.sql'), ('007_price_alerts.sql'),
+        ('008_winterkollektion.sql')
+        ON CONFLICT (filename) DO NOTHING''')
+    conn.commit()
+
+    cur.execute('SELECT 1 FROM schema_migrations WHERE filename = %s', ('$MIGRATION_ARG',))
+    if cur.fetchone():
+        print('Already applied: $MIGRATION_ARG (skipped)')
+    else:
+        # ALTER TABLE takes an ACCESS EXCLUSIVE lock -- if a long-running
+        # transaction (e.g. the nightly AWIN sync) already holds a lock on
+        # the same table, this would otherwise queue indefinitely and stall
+        # every other query on it. Fail fast instead so it can be retried.
+        cur.execute(\"SET lock_timeout = '5s'\")
+        cur.execute(\"SET statement_timeout = '30s'\")
+        with open('$MIGRATION_PATH') as f:
+            sql = f.read()
+        cur.execute(sql)
+        cur.execute('INSERT INTO schema_migrations (filename) VALUES (%s)', ('$MIGRATION_ARG',))
+        conn.commit()
+        print('Applied migration: $MIGRATION_ARG')
 "
     ;;
   vendors-source-check)
