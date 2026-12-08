@@ -8,9 +8,10 @@ export async function GET() {
 
   try {
     const result = await query(`
-      SELECT vendor, COUNT(*) AS clicks
-      FROM click_events
-      GROUP BY vendor
+      SELECT v.name AS vendor, COUNT(ce.id) AS clicks
+      FROM click_events ce
+      JOIN vendors v ON v.id = ce.vendor_id
+      GROUP BY v.name
       ORDER BY clicks DESC
     `);
     return NextResponse.json(result.rows);

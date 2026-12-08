@@ -123,7 +123,7 @@ export default function BillingDashboard() {
                 <div className="card shadow-sm text-center p-3">
                   <div className="small text-muted mb-1">Preis pro Klick</div>
                   <div className="fw-bold fs-3" style={{ color: "var(--pg-blue)" }}>
-                    {fmt(data.rate_per_click_eur)}
+                    {data.rate_per_click_eur != null ? fmtRate(data.rate_per_click_eur) : "variiert"}
                   </div>
                 </div>
               </div>

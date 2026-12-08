@@ -62,9 +62,16 @@ export async function GET(request) {
     const totalClicks = summary.rows.reduce((s, r) => s + parseInt(r.clicks), 0);
     const totalCost   = summary.rows.reduce((s, r) => s + parseFloat(r.cost_eur || 0), 0);
 
+    // Only meaningful when one vendor is selected — rates differ per vendor,
+    // so an "average" across all of them would misstate every single one.
+    const rateForSelectedVendor = vendorFilter
+      ? parseFloat(summary.rows[0]?.billing_rate ?? 0) || null
+      : null;
+
     return NextResponse.json({
-      total_clicks:   totalClicks,
-      total_cost_eur: parseFloat(totalCost.toFixed(4)),
+      total_clicks:       totalClicks,
+      total_cost_eur:     parseFloat(totalCost.toFixed(4)),
+      rate_per_click_eur: rateForSelectedVendor,
       vendors: summary.rows.map((r) => ({
         id:            r.id,
         vendor:        r.vendor,
