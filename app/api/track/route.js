@@ -8,27 +8,14 @@
 // POST — used by on-site buttons: records a click and echoes back the URL
 // the caller already has, so the caller can navigate there itself.
 //
-// Depends on vendors.source (migration 009) existing in production —
-// run that migration before this deploys.
+// Depends on vendors.source (migration 009) and click_events.is_billable/
+// charged_rate_eur (migration 010) existing in production — run those
+// migrations before this deploys.
 import { query } from "@/lib/db";
 import { NextResponse } from "next/server";
-import { createHash } from "crypto";
 import { buildAffiliateUrl } from "@/lib/affiliate";
 import { isDirect } from "@/lib/vendorSource";
-
-async function recordClick(request, { productId, vendorId, url }) {
-  // Hash the IP for privacy (GDPR) — never store raw IP
-  const forwarded = request.headers.get("x-forwarded-for");
-  const ip = forwarded ? forwarded.split(",")[0].trim() : "unknown";
-  const ipHash = createHash("sha256").update(ip).digest("hex");
-  const userAgent = request.headers.get("user-agent") || "";
-
-  await query(
-    `INSERT INTO click_events (product_id, vendor_id, product_url, ip_hash, user_agent)
-     VALUES ($1, $2, $3, $4, $5)`,
-    [productId || null, vendorId || null, url, ipHash, userAgent]
-  );
-}
+import { recordBillableClick } from "@/lib/clickBilling";
 
 // HEAD falls through to GET in the App Router unless a HEAD handler exists
 // — an uptime monitor or link checker doing HEAD would otherwise redirect
@@ -46,7 +33,7 @@ export async function GET(request) {
 
   try {
     const result = await query(
-      `SELECT p.id, p.url, p.vendor_id, v.name AS vendor, v.source AS vendor_source
+      `SELECT p.id, p.url, p.vendor_id, v.name AS vendor, v.source AS vendor_source, v.billing_rate
        FROM products p
        LEFT JOIN vendors v ON v.id = p.vendor_id
        WHERE p.id = $1`,
@@ -57,7 +44,12 @@ export async function GET(request) {
 
     const destination = buildAffiliateUrl(product.url, product.vendor);
     if (isDirect(product.vendor_source)) {
-      await recordClick(request, { productId: product.id, vendorId: product.vendor_id, url: product.url });
+      await recordBillableClick(request, {
+        productId: product.id,
+        vendorId: product.vendor_id,
+        billingRate: product.billing_rate,
+        url: product.url,
+      });
     }
     return NextResponse.redirect(destination, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
@@ -73,10 +65,23 @@ export async function POST(request) {
       return NextResponse.json({ error: "vendor and url required" }, { status: 400 });
     }
 
-    const vendorRow = await query(`SELECT id FROM vendors WHERE name = $1 AND is_active = TRUE`, [vendor]);
-    const vendorId  = vendorRow.rows[0]?.id || null;
+    const vendorRow = await query(
+      `SELECT id, source, billing_rate FROM vendors WHERE name = $1 AND is_active = TRUE`,
+      [vendor]
+    );
+    const vendorRecord = vendorRow.rows[0];
 
-    await recordClick(request, { productId, vendorId, url });
+    // Home-page cards cover every vendor, but only a direct vendor is ever
+    // billed off this table — a network (AWIN) click gets zero
+    // instrumentation here, same rule as GET above and both /go routes.
+    if (vendorRecord && isDirect(vendorRecord.source)) {
+      await recordBillableClick(request, {
+        productId,
+        vendorId: vendorRecord.id,
+        billingRate: vendorRecord.billing_rate,
+        url,
+      });
+    }
 
     return NextResponse.json({ url });
   } catch (err) {

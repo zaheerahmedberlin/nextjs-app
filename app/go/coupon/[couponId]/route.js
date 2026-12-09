@@ -5,8 +5,8 @@
 // tracking_url and vendor instead.
 import { query } from "@/lib/db";
 import { NextResponse } from "next/server";
-import { createHash } from "crypto";
 import { isDirect } from "@/lib/vendorSource";
+import { recordBillableClick } from "@/lib/clickBilling";
 
 // HEAD falls through to GET in the App Router unless a HEAD handler
 // exists — see app/go/[productId]/route.js for why that matters here.
@@ -21,7 +21,7 @@ export async function GET(request, { params }) {
 
   try {
     const result = await query(
-      `SELECT c.tracking_url, c.vendor_id, v.source
+      `SELECT c.tracking_url, c.vendor_id, v.source, v.billing_rate
        FROM coupons c
        JOIN vendors v ON v.id = c.vendor_id
        WHERE c.id = $1`,
@@ -36,16 +36,12 @@ export async function GET(request, { params }) {
       return NextResponse.redirect(coupon.tracking_url, { headers });
     }
 
-    const forwarded = request.headers.get("x-forwarded-for");
-    const ip = forwarded ? forwarded.split(",")[0].trim() : "unknown";
-    const ipHash = createHash("sha256").update(ip).digest("hex");
-    const userAgent = request.headers.get("user-agent") || "";
-
-    await query(
-      `INSERT INTO click_events (product_id, vendor_id, product_url, ip_hash, user_agent)
-       VALUES (NULL, $1, $2, $3, $4)`,
-      [coupon.vendor_id, coupon.tracking_url, ipHash, userAgent]
-    );
+    await recordBillableClick(request, {
+      productId: null,
+      vendorId: coupon.vendor_id,
+      billingRate: coupon.billing_rate,
+      url: coupon.tracking_url,
+    });
 
     return NextResponse.redirect(coupon.tracking_url, { headers });
   } catch (err) {

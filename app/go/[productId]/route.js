@@ -7,9 +7,9 @@
 // needs an exact count, not a best-effort one).
 import { query } from "@/lib/db";
 import { NextResponse } from "next/server";
-import { createHash } from "crypto";
 import { buildAffiliateUrl } from "@/lib/affiliate";
 import { isDirect } from "@/lib/vendorSource";
+import { recordBillableClick } from "@/lib/clickBilling";
 
 // HEAD falls through to GET in the App Router unless a HEAD handler
 // exists — an uptime monitor or link checker doing HEAD would otherwise
@@ -25,7 +25,7 @@ export async function GET(request, { params }) {
 
   try {
     const result = await query(
-      `SELECT p.id, p.url, p.vendor_id, v.name AS vendor, v.source
+      `SELECT p.id, p.url, p.vendor_id, v.name AS vendor, v.source, v.billing_rate
        FROM products p
        LEFT JOIN vendors v ON v.id = p.vendor_id
        WHERE p.id = $1`,
@@ -44,16 +44,12 @@ export async function GET(request, { params }) {
       return NextResponse.redirect(destination, { headers });
     }
 
-    const forwarded = request.headers.get("x-forwarded-for");
-    const ip = forwarded ? forwarded.split(",")[0].trim() : "unknown";
-    const ipHash = createHash("sha256").update(ip).digest("hex");
-    const userAgent = request.headers.get("user-agent") || "";
-
-    await query(
-      `INSERT INTO click_events (product_id, vendor_id, product_url, ip_hash, user_agent)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [product.id, product.vendor_id, product.url, ipHash, userAgent]
-    );
+    await recordBillableClick(request, {
+      productId: product.id,
+      vendorId: product.vendor_id,
+      billingRate: product.billing_rate,
+      url: product.url,
+    });
 
     return NextResponse.redirect(destination, { headers });
   } catch (err) {

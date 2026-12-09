@@ -1,0 +1,24 @@
+name: Weekly Click Events Privacy Cleanup
+
+on:
+  schedule:
+    - cron: "20 5 * * 0"  # Every Sunday at 5:20am UTC, after cleanup_price_history's 5:00
+  workflow_dispatch:       # Allow manual trigger
+
+# Anonymizes click_events older than 90 days (clears ip_hash/user_agent,
+# keeps the billing columns) via the netcup box's own scripts/run_cron.sh
+# dispatcher — see sync_awin.yml for the rationale on going through SSH
+# instead of connecting to Postgres directly from GitHub's runners.
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Run click events cleanup on server
+        env:
+          SSH_KEY: ${{ secrets.NETCUP_SSH_KEY }}
+          HOST: ${{ secrets.NETCUP_HOST }}
+        run: |
+          echo "$SSH_KEY" > key.pem && chmod 600 key.pem
+          ssh -i key.pem -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new deploy@$HOST "cleanup-click-events"

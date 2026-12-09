@@ -24,6 +24,12 @@ export async function GET(request) {
   const vCond   = vendorFilter ? (vParams.push(vendorFilter), `WHERE v.name = $${vParams.length}`) : "";
 
   try {
+    // clicks: every recorded click (traffic, informational for every vendor).
+    // cost_eur: only clicks that passed the bot/dedupe check, billed at the
+    // rate snapshotted on each row — never v.billing_rate directly, so a
+    // later rate change doesn't retroactively change an old click's cost.
+    // Always 0 for a network (AWIN) vendor — is_billable is never set for
+    // those rows.
     const summary = await query(`
       SELECT
         v.id,
@@ -32,8 +38,8 @@ export async function GET(request) {
         v.is_active,
         v.member_since,
         v.contact_email,
-        COUNT(ce.id)                  AS clicks,
-        COUNT(ce.id) * v.billing_rate AS cost_eur
+        COUNT(ce.id)                                                      AS clicks,
+        COALESCE(SUM(ce.charged_rate_eur) FILTER (WHERE ce.is_billable), 0) AS cost_eur
       FROM vendors v
       LEFT JOIN (SELECT * FROM click_events ${ceWhere}) ce ON ce.vendor_id = v.id
       ${vCond}
@@ -48,14 +54,14 @@ export async function GET(request) {
 
     const daily = await query(`
       SELECT
-        v.name                        AS vendor,
-        DATE(ce.clicked_at)           AS day,
-        COUNT(ce.id)                  AS clicks,
-        COUNT(ce.id) * v.billing_rate AS cost_eur
+        v.name                                                             AS vendor,
+        DATE(ce.clicked_at)                                                AS day,
+        COUNT(ce.id)                                                       AS clicks,
+        COALESCE(SUM(ce.charged_rate_eur) FILTER (WHERE ce.is_billable), 0) AS cost_eur
       FROM click_events ce
       JOIN vendors v ON v.id = ce.vendor_id
       ${dailyWhere}
-      GROUP BY v.name, v.billing_rate, DATE(ce.clicked_at)
+      GROUP BY v.name, DATE(ce.clicked_at)
       ORDER BY day DESC, clicks DESC
     `, dailyParams);
 
