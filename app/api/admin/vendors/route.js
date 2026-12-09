@@ -9,18 +9,35 @@ export async function GET() {
   if (error) return error;
 
   try {
+    // products and click_events are both one-to-many against vendors, so
+    // joining both straight into one GROUP BY fans out: a vendor with 2
+    // products and 1 click would see that click counted twice. COUNT(DISTINCT
+    // ...) papers over it for the count columns, but there's no DISTINCT
+    // equivalent for a SUM — total_billed_eur would be inflated by the
+    // vendor's own product count. Pre-aggregate each relation in its own
+    // subquery first so each vendor row only ever joins one row from each.
     const result = await query(`
       SELECT
         v.*,
-        COUNT(DISTINCT p.id)                                      AS product_count,
-        COUNT(DISTINCT p.id) FILTER (WHERE p.is_active = TRUE)   AS active_products,
-        COUNT(DISTINCT p.id) FILTER (WHERE p.is_active = FALSE)  AS paused_products,
-        COUNT(DISTINCT ce.id)                                     AS total_clicks,
-        COUNT(DISTINCT ce.id) * v.billing_rate                   AS total_billed_eur
+        COALESCE(p.product_count, 0)    AS product_count,
+        COALESCE(p.active_products, 0)  AS active_products,
+        COALESCE(p.paused_products, 0)  AS paused_products,
+        COALESCE(c.total_clicks, 0)     AS total_clicks,
+        COALESCE(c.total_billed_eur, 0) AS total_billed_eur
       FROM vendors v
-      LEFT JOIN products     p  ON p.vendor_id  = v.id
-      LEFT JOIN click_events ce ON ce.vendor_id = v.id
-      GROUP BY v.id
+      LEFT JOIN (
+        SELECT vendor_id,
+               COUNT(*)                                  AS product_count,
+               COUNT(*) FILTER (WHERE is_active = TRUE)  AS active_products,
+               COUNT(*) FILTER (WHERE is_active = FALSE) AS paused_products
+        FROM products GROUP BY vendor_id
+      ) p ON p.vendor_id = v.id
+      LEFT JOIN (
+        SELECT vendor_id,
+               COUNT(*)                                                       AS total_clicks,
+               COALESCE(SUM(charged_rate_eur) FILTER (WHERE is_billable), 0)   AS total_billed_eur
+        FROM click_events GROUP BY vendor_id
+      ) c ON c.vendor_id = v.id
       ORDER BY v.name
     `);
     return NextResponse.json(result.rows);
@@ -35,15 +52,15 @@ export async function POST(request) {
   if (error) return error;
 
   try {
-    const { name, website_url, logo_url, contact_email, billing_rate, member_since } = await request.json();
+    const { name, website_url, logo_url, contact_email, billing_rate, member_since, source } = await request.json();
     if (!name) return NextResponse.json({ error: "name required" }, { status: 400 });
 
     const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
     const result = await query(
-      `INSERT INTO vendors (name, slug, website_url, logo_url, contact_email, billing_rate, member_since)
-       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      `INSERT INTO vendors (name, slug, website_url, logo_url, contact_email, billing_rate, member_since, source)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
       [name, slug, website_url || null, logo_url || null, contact_email || null,
-       billing_rate ?? 0.005, member_since || new Date().toISOString().split("T")[0]]
+       billing_rate ?? 0.005, member_since || new Date().toISOString().split("T")[0], source || "awin"]
     );
     return NextResponse.json(result.rows[0], { status: 201 });
   } catch (err) {
