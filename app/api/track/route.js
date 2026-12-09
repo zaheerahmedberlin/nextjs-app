@@ -44,12 +44,19 @@ export async function GET(request) {
 
     const destination = buildAffiliateUrl(product.url, product.vendor);
     if (isDirect(product.vendor_source)) {
-      await recordBillableClick(request, {
-        productId: product.id,
-        vendorId: product.vendor_id,
-        billingRate: product.billing_rate,
-        url: product.url,
-      });
+      // See app/go/[productId]/route.js — a billing failure must never
+      // cost the vendor the click by falling through to the outer catch,
+      // which would send the shopper to our home page instead of theirs.
+      try {
+        await recordBillableClick(request, {
+          productId: product.id,
+          vendorId: product.vendor_id,
+          billingRate: product.billing_rate,
+          url: product.url,
+        });
+      } catch (err) {
+        console.error("Track click (GET) billing error (visitor still redirected):", err);
+      }
     }
     return NextResponse.redirect(destination, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {

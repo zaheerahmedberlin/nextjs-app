@@ -67,10 +67,11 @@ export default function VendorsAdmin() {
     setModal(v);
   }
 
-  async function saveVendor() {
+  async function saveVendor(confirmDirect) {
     setSaving(true);
     setError("");
     const payload = { ...form, billing_rate: parseFloat(form.billing_rate) };
+    if (confirmDirect) payload.confirm_direct = true;
     const isEdit  = modal !== "add";
     const url     = isEdit ? `/api/admin/vendors/${modal.id}` : "/api/admin/vendors";
     const method  = isEdit ? "PATCH" : "POST";
@@ -81,6 +82,13 @@ export default function VendorsAdmin() {
     setSaving(false);
     loadVendors();
   }
+
+  // The API rejects source="direct" without billing_rate>0 + existing
+  // credit (a new vendor without confirm_direct, since it can never have
+  // credit yet) — surfaced here as a second button instead of silently
+  // retrying, so the admin consciously accepts "this vendor starts paused
+  // until topped up" rather than it happening as a side effect.
+  const needsDirectConfirm = error && error.includes("confirm_direct");
 
   function openPwModal(v) {
     setPwForm({ email: v.email || v.contact_email || "", password: "" });
@@ -130,7 +138,7 @@ export default function VendorsAdmin() {
 
   async function saveTopUp() {
     const amount = parseFloat(creditAmount);
-    if (!amount || amount <= 0) { setCreditError("Betrag muss größer als 0 sein."); return; }
+    if (!amount || amount < 10) { setCreditError("Mindestbetrag: 10,00 €."); return; }
     setCreditSaving(true);
     setCreditError("");
     const res  = await fetch(`/api/admin/vendors/${creditModal.id}/credit`, {
@@ -417,12 +425,12 @@ export default function VendorsAdmin() {
                   )}
                 </p>
                 <div className="mb-3">
-                  <label className="form-label small fw-semibold">Betrag (€)</label>
+                  <label className="form-label small fw-semibold">Betrag (€) — mind. 10,00 €</label>
                   <input
                     type="number"
                     className="form-control"
                     step="0.01"
-                    min="0.01"
+                    min="10"
                     value={creditAmount}
                     onChange={(e) => setCreditAmount(e.target.value)}
                     placeholder="z.B. 50.00"
@@ -492,7 +500,12 @@ export default function VendorsAdmin() {
               </div>
               <div className="modal-footer">
                 <button className="btn btn-outline-secondary" onClick={() => setModal(null)}>Abbrechen</button>
-                <button className="btn btn-primary" onClick={saveVendor} disabled={saving}>
+                {needsDirectConfirm && (
+                  <button className="btn btn-outline-danger" onClick={() => saveVendor(true)} disabled={saving}>
+                    Trotzdem speichern (startet pausiert)
+                  </button>
+                )}
+                <button className="btn btn-primary" onClick={() => saveVendor(false)} disabled={saving}>
                   {saving ? "Speichern…" : "Speichern"}
                 </button>
               </div>

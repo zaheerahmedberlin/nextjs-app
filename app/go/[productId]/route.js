@@ -44,12 +44,20 @@ export async function GET(request, { params }) {
       return NextResponse.redirect(destination, { headers });
     }
 
-    await recordBillableClick(request, {
-      productId: product.id,
-      vendorId: product.vendor_id,
-      billingRate: product.billing_rate,
-      url: product.url,
-    });
+    // Billing is best-effort from the visitor's point of view — a DB
+    // hiccup here (lock timeout, pool exhausted, whatever) must never cost
+    // the vendor the click itself by falling through to the outer catch,
+    // which would send the shopper to our home page instead of theirs.
+    try {
+      await recordBillableClick(request, {
+        productId: product.id,
+        vendorId: product.vendor_id,
+        billingRate: product.billing_rate,
+        url: product.url,
+      });
+    } catch (err) {
+      console.error("/go billing error (visitor still redirected):", err);
+    }
 
     return NextResponse.redirect(destination, { headers });
   } catch (err) {

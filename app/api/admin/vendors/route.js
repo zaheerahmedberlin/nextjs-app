@@ -2,6 +2,7 @@
 // POST /api/admin/vendors        — create a vendor
 import { query } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
+import { normalizeSource } from "@/lib/vendorSource";
 import { NextResponse } from "next/server";
 
 export async function GET() {
@@ -52,15 +53,32 @@ export async function POST(request) {
   if (error) return error;
 
   try {
-    const { name, website_url, logo_url, contact_email, billing_rate, member_since, source } = await request.json();
+    const { name, website_url, logo_url, contact_email, billing_rate, member_since, source, confirm_direct } = await request.json();
     if (!name) return NextResponse.json({ error: "name required" }, { status: 400 });
+
+    const normalizedSource = source ? normalizeSource(source) : "awin";
+    if (!normalizedSource) {
+      return NextResponse.json({ error: "source must be 1-50 chars of a-z/0-9/_/-" }, { status: 400 });
+    }
+    // A brand-new vendor always starts at credit_balance_eur=0 (the column's
+    // own default) — there's no field to seed it on creation — so creating
+    // one as source='direct' means its very first click would find it
+    // already out of credit and auto-pause it. Require the admin to say
+    // they know that (confirm_direct), same guard PATCH applies when
+    // switching an existing vendor to direct.
+    const effectiveRate = parseFloat(billing_rate ?? 0.005);
+    if (normalizedSource === "direct" && !(effectiveRate > 0 && confirm_direct === true)) {
+      return NextResponse.json({
+        error: "Creating a direct vendor needs billing_rate > 0 and confirm_direct: true — it will start at €0 credit and be paused until topped up.",
+      }, { status: 400 });
+    }
 
     const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
     const result = await query(
       `INSERT INTO vendors (name, slug, website_url, logo_url, contact_email, billing_rate, member_since, source)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
       [name, slug, website_url || null, logo_url || null, contact_email || null,
-       billing_rate ?? 0.005, member_since || new Date().toISOString().split("T")[0], source || "awin"]
+       billing_rate ?? 0.005, member_since || new Date().toISOString().split("T")[0], normalizedSource]
     );
     return NextResponse.json(result.rows[0], { status: 201 });
   } catch (err) {

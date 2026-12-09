@@ -4,6 +4,9 @@ import { db, query } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
 import { NextResponse } from "next/server";
 
+// Below this, a top-up isn't worth the admin work of recording it.
+const MIN_TOP_UP_EUR = 10;
+
 export async function GET(request, { params }) {
   const { error } = await requireAdmin();
   if (error) return error;
@@ -38,8 +41,8 @@ export async function POST(request, { params }) {
   try {
     const { amount_eur } = await request.json();
     const amount = parseFloat(amount_eur);
-    if (!amount || amount <= 0) {
-      return NextResponse.json({ error: "amount_eur must be a positive number" }, { status: 400 });
+    if (!amount || amount < MIN_TOP_UP_EUR) {
+      return NextResponse.json({ error: `amount_eur must be at least ${MIN_TOP_UP_EUR}` }, { status: 400 });
     }
 
     const client = await db.connect();
@@ -47,28 +50,33 @@ export async function POST(request, { params }) {
       await client.query("BEGIN");
 
       const vendorRow = await client.query(
-        `SELECT credit_balance_eur, paused_reason FROM vendors WHERE id = $1 FOR UPDATE`,
+        `SELECT source, paused_reason FROM vendors WHERE id = $1 FOR UPDATE`,
         [id]
       );
       if (!vendorRow.rows[0]) {
         await client.query("ROLLBACK");
         return NextResponse.json({ error: "Not found" }, { status: 404 });
       }
+      if (vendorRow.rows[0].source !== "direct") {
+        await client.query("ROLLBACK");
+        return NextResponse.json({ error: "Only a source='direct' vendor has a prepaid credit balance to top up" }, { status: 400 });
+      }
 
-      const balanceBefore = parseFloat(vendorRow.rows[0].credit_balance_eur);
-      const balanceAfter  = balanceBefore + amount;
       // A top-up only lifts an auto-pause caused by running out of credit —
       // never a manual deactivation the admin set for an unrelated reason,
       // which leaves paused_reason NULL.
       const wasOutOfCredit = vendorRow.rows[0].paused_reason === "out_of_credit";
 
+      // Add in SQL against the NUMERIC column itself, not balanceBefore +
+      // amount in JS float arithmetic — same reasoning as the click debit
+      // in lib/clickBilling.js. Row already locked by the FOR UPDATE above.
       const updated = await client.query(
         `UPDATE vendors SET
-           credit_balance_eur = $1::numeric,
-           is_active      = CASE WHEN $2 AND $1::numeric > 0 THEN TRUE ELSE is_active END,
-           paused_reason   = CASE WHEN $2 AND $1::numeric > 0 THEN NULL ELSE paused_reason END
+           credit_balance_eur = credit_balance_eur + $1::numeric,
+           is_active      = CASE WHEN $2 AND credit_balance_eur + $1::numeric > 0 THEN TRUE ELSE is_active END,
+           paused_reason   = CASE WHEN $2 AND credit_balance_eur + $1::numeric > 0 THEN NULL ELSE paused_reason END
          WHERE id = $3 RETURNING *`,
-        [balanceAfter, wasOutOfCredit, id]
+        [amount, wasOutOfCredit, id]
       );
       await client.query(
         `INSERT INTO vendor_credit_transactions (vendor_id, amount_eur, reason, created_by)
