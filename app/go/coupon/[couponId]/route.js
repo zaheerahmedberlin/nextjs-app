@@ -36,12 +36,19 @@ export async function GET(request, { params }) {
       return NextResponse.redirect(coupon.tracking_url, { headers });
     }
 
-    await recordBillableClick(request, {
-      productId: null,
-      vendorId: coupon.vendor_id,
-      billingRate: coupon.billing_rate,
-      url: coupon.tracking_url,
-    });
+    // See app/go/[productId]/route.js — a billing failure must never cost
+    // the vendor the click by falling through to the outer catch below,
+    // which would send the shopper to /gutscheine instead of the vendor.
+    try {
+      await recordBillableClick(request, {
+        productId: null,
+        vendorId: coupon.vendor_id,
+        billingRate: coupon.billing_rate,
+        url: coupon.tracking_url,
+      });
+    } catch (err) {
+      console.error("/go/coupon billing error (visitor still redirected):", err);
+    }
 
     return NextResponse.redirect(coupon.tracking_url, { headers });
   } catch (err) {
