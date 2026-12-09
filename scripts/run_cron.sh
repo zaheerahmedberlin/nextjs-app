@@ -38,6 +38,13 @@ case "${SSH_ORIGINAL_COMMAND:-}" in
   cleanup-price-history)
     exec ./scripts/.venv/bin/python3 scripts/cleanup_price_history.py
     ;;
+  cleanup-click-events)
+    exec ./scripts/.venv/bin/python3 scripts/cleanup_click_events.py
+    ;;
+  anonymize-legacy-clicks)
+    # One-time backfill — see scripts/anonymize_legacy_click_events.py.
+    exec ./scripts/.venv/bin/python3 scripts/anonymize_legacy_click_events.py
+    ;;
   snapshot-prices)
     exec ./scripts/.venv/bin/python3 scripts/snapshot_prices.py
     ;;
