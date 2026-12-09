@@ -4,8 +4,14 @@ One-time backfill: anonymize click_events rows that were never going to be
 billable (every network-vendor click recorded before #46, plus any bot/
 duplicate click already filtered out) instead of leaving their ip_hash/
 user_agent to sit untouched for up to 90 days until the regular weekly
-cleanup (cleanup_click_events.py) reaches them. Safe to run more than
-once — a second run finds nothing left to anonymize.
+cleanup (cleanup_click_events.py) reaches them. Safe to run more than once.
+
+Skips any row whose vendor has source='direct' — a non-billable row for a
+direct vendor (bot or deduped click) is exactly the evidence a billing
+dispute would need, user_agent included, and that vendor hasn't had 90
+days of retention yet just because this ran. At the point this file was
+written no direct vendor existed, so this was a no-op distinction; keep
+the filter even once one does.
 """
 import os
 import psycopg2
@@ -25,10 +31,13 @@ def main():
     cur = conn.cursor()
 
     cur.execute("""
-        UPDATE click_events
+        UPDATE click_events ce
         SET ip_hash = NULL, user_agent = NULL
-        WHERE is_billable IS NOT TRUE
-          AND (ip_hash IS NOT NULL OR user_agent IS NOT NULL)
+        WHERE ce.is_billable IS NOT TRUE
+          AND (ce.ip_hash IS NOT NULL OR ce.user_agent IS NOT NULL)
+          AND NOT EXISTS (
+            SELECT 1 FROM vendors v WHERE v.id = ce.vendor_id AND v.source = 'direct'
+          )
     """)
     anonymized = cur.rowcount
     conn.commit()
