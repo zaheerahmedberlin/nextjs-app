@@ -77,13 +77,12 @@ export default function DatenschutzPage() {
 
         {/* 6 */}
         <section className="mb-4">
-          <h2 className="h5 fw-bold">6. Hosting (Railway)</h2>
+          <h2 className="h5 fw-bold">6. Hosting (netcup)</h2>
           <p className="small text-muted">
-            Unsere Website wird von Railway Technologies Inc. (USA) gehostet. Die Datenübertragung
-            in die USA erfolgt auf Grundlage von Standardvertragsklauseln (Art. 46 Abs. 2 lit. c
-            DSGVO). Weitere Informationen:{" "}
-            <a href="https://railway.app/legal/privacy" target="_blank" rel="noopener noreferrer">
-              railway.app/legal/privacy
+            Diese Website wird bei der netcup GmbH (Daimlerstraße 25, 76185 Karlsruhe, Deutschland)
+            auf Servern in Deutschland gehostet. Weitere Informationen:{" "}
+            <a href="https://www.netcup.de/kontakt/datenschutzerklaerung.php" target="_blank" rel="noopener noreferrer">
+              netcup.de/kontakt/datenschutzerklaerung.php
             </a>
           </p>
         </section>
