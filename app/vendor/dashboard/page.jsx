@@ -27,15 +27,26 @@ const STEPS_EN = [
   { icon: "⚙️", title: "Wait for processing", desc: "Products are processed in the background. Track the status in the table below." },
 ];
 
+const CREDIT_REASON_LABEL = {
+  click_debit: "Klick",
+  top_up:      "Aufladung",
+};
+
+const fmt = (n) => new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(n);
+const fmtRate = (n) =>
+  new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR", minimumFractionDigits: 3, maximumFractionDigits: 3 }).format(n);
+
 export default function VendorDashboard() {
   const router  = useRouter();
   const [uploads, setUploads] = useState([]);
   const [vendorInfo, setVendorInfo] = useState(null);
+  const [credit, setCredit] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError]     = useState("");
 
   useEffect(() => {
     fetchUploads();
+    fetchCredit();
     const id = setInterval(() => {
       if (uploads.some(u => u.status === "pending" || u.status === "processing")) {
         fetchUploads();
@@ -55,6 +66,17 @@ export default function VendorDashboard() {
       setError("Ladefehler");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function fetchCredit() {
+    try {
+      const res = await fetch("/api/vendor/credit");
+      if (res.status === 401) return;
+      const data = await res.json();
+      if (data.credit_balance_eur !== undefined) setCredit(data);
+    } catch {
+      // Non-critical widget — upload history still works if this fails.
     }
   }
 
@@ -96,6 +118,60 @@ export default function VendorDashboard() {
             <span className="small">
               <strong>Freigabe ausstehend / Awaiting approval</strong> — Ihr Upload wird von unserem Team geprüft und bald verarbeitet.
             </span>
+          </div>
+        )}
+
+        {/* Prepaid credit (direct-billed vendors only) */}
+        {credit && (
+          <div className="card border-0 shadow-sm mb-4">
+            <div className="card-body p-4">
+              <div className="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+                <h6 className="fw-bold mb-0" style={{ color: "var(--pg-blue)" }}>💳 Klick-Guthaben / Click credit</h6>
+                <span className="text-muted small">{fmtRate(credit.billing_rate)} pro Klick</span>
+              </div>
+
+              {credit.paused_reason === "out_of_credit" && (
+                <div className="alert alert-danger d-flex align-items-center gap-2 mb-3 py-2">
+                  <span>⏸</span>
+                  <span className="small">
+                    <strong>Pausiert — kein Guthaben / Paused — out of credit.</strong> Ihre Produkte werden nicht mehr verlinkt, bis Guthaben aufgeladen wird. Bitte kontaktieren Sie <a href="mailto:support@preisgucken.de">support@preisgucken.de</a>.
+                  </span>
+                </div>
+              )}
+
+              <div className="row g-3 mb-3">
+                <div className="col-6 col-md-4">
+                  <div className="small text-muted">Aktuelles Guthaben</div>
+                  <div className="x-small text-muted" style={{ fontSize: 10 }}>Current balance</div>
+                  <div className="fw-bold fs-4" style={{ color: credit.credit_balance_eur > 0 ? "#28a745" : "#dc3545" }}>
+                    {fmt(credit.credit_balance_eur)}
+                  </div>
+                </div>
+              </div>
+
+              <div className="small text-muted mb-2">Letzte Buchungen / Recent activity</div>
+              {credit.transactions.length === 0 ? (
+                <p className="text-muted small mb-0">Noch keine Buchungen / No activity yet.</p>
+              ) : (
+                <div className="table-responsive">
+                  <table className="table table-sm mb-0 align-middle">
+                    <tbody>
+                      {credit.transactions.slice(0, 10).map((t, i) => (
+                        <tr key={i}>
+                          <td className="small text-muted" style={{ width: 160 }}>
+                            {new Date(t.created_at).toLocaleString("de-DE")}
+                          </td>
+                          <td className="small">{CREDIT_REASON_LABEL[t.reason] || t.reason}</td>
+                          <td className={`small text-end fw-semibold ${t.amount_eur >= 0 ? "text-success" : "text-danger"}`}>
+                            {t.amount_eur >= 0 ? "+" : ""}{fmt(t.amount_eur)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
           </div>
         )}
 
