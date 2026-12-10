@@ -1,6 +1,7 @@
 // PATCH /api/admin/vendors/[id]  — update vendor
 // DELETE /api/admin/vendors/[id] — deactivate vendor
-import { query } from "@/lib/db";
+import { db, query } from "@/lib/db";
+import { setVendorActive } from "@/lib/vendorState";
 import { requireAdmin } from "@/lib/auth";
 import { normalizeSource } from "@/lib/vendorSource";
 import { NextResponse } from "next/server";
@@ -41,26 +42,41 @@ export async function PATCH(request, { params }) {
       }
     }
 
-    // Manually (re)activating a vendor here always clears an old
-    // out-of-credit auto-pause, same as a real credit top-up would —
-    // otherwise toggling is_active back on would leave a stale
-    // paused_reason that the admin UI would keep reading as still paused.
-    const result = await query(
-      `UPDATE vendors SET
-        name           = COALESCE($1, name),
-        website_url    = COALESCE($2, website_url),
-        logo_url       = COALESCE($3, logo_url),
-        contact_email  = COALESCE($4, contact_email),
-        billing_rate   = COALESCE($5, billing_rate),
-        is_active      = COALESCE($6, is_active),
-        member_since   = COALESCE($7, member_since),
-        source         = COALESCE($8, source),
-        paused_reason  = CASE WHEN $6 = TRUE THEN NULL ELSE paused_reason END
-      WHERE id = $9 RETURNING *`,
-      [name, website_url, logo_url, contact_email, billing_rate, is_active, member_since, normalizedSource, id]
-    );
-    if (!result.rows[0]) return NextResponse.json({ error: "Not found" }, { status: 404 });
-    return NextResponse.json(result.rows[0]);
+    // is_active is NOT part of this UPDATE: switching a vendor on or off goes
+    // through setVendorActive below, which also pauses/restores its products
+    // and clears an old out-of-credit pause on reactivation.
+    const client = await db.connect();
+    try {
+      await client.query("BEGIN");
+      const result = await client.query(
+        `UPDATE vendors SET
+          name           = COALESCE($1, name),
+          website_url    = COALESCE($2, website_url),
+          logo_url       = COALESCE($3, logo_url),
+          contact_email  = COALESCE($4, contact_email),
+          billing_rate   = COALESCE($5, billing_rate),
+          member_since   = COALESCE($6, member_since),
+          source         = COALESCE($7, source)
+        WHERE id = $8 RETURNING *`,
+        [name, website_url, logo_url, contact_email, billing_rate, member_since, normalizedSource, id]
+      );
+      if (!result.rows[0]) {
+        await client.query("ROLLBACK");
+        return NextResponse.json({ error: "Not found" }, { status: 404 });
+      }
+      let row = result.rows[0];
+      if (typeof is_active === "boolean" && is_active !== row.is_active) {
+        await setVendorActive(client, id, is_active);
+        row = (await client.query(`SELECT * FROM vendors WHERE id = $1`, [id])).rows[0];
+      }
+      await client.query("COMMIT");
+      return NextResponse.json(row);
+    } catch (err) {
+      await client.query("ROLLBACK");
+      throw err;
+    } finally {
+      client.release();
+    }
   } catch (err) {
     console.error("Update vendor error:", err);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
@@ -72,7 +88,19 @@ export async function DELETE(request, { params }) {
   if (error) return error;
 
   const { id } = await params;
-  // Soft delete — deactivate rather than remove (preserves click history)
-  await query("UPDATE vendors SET is_active = FALSE WHERE id = $1", [id]);
-  return NextResponse.json({ ok: true });
+  // Soft delete — deactivate rather than remove (preserves click history);
+  // pauses all of the vendor's products too.
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN");
+    await setVendorActive(client, id, false);
+    await client.query("COMMIT");
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    await client.query("ROLLBACK");
+    console.error("Deactivate vendor error:", err);
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+  } finally {
+    client.release();
+  }
 }

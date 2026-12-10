@@ -2,6 +2,7 @@
 // POST /api/admin/vendors/[id]/credit — top up a vendor's prepaid credit
 import { db, query } from "@/lib/db";
 import { requireAdmin } from "@/lib/auth";
+import { setVendorActive } from "@/lib/vendorState";
 import { NextResponse } from "next/server";
 
 // Below this, a top-up isn't worth the admin work of recording it.
@@ -71,13 +72,16 @@ export async function POST(request, { params }) {
       // amount in JS float arithmetic — same reasoning as the click debit
       // in lib/clickBilling.js. Row already locked by the FOR UPDATE above.
       const updated = await client.query(
-        `UPDATE vendors SET
-           credit_balance_eur = credit_balance_eur + $1::numeric,
-           is_active      = CASE WHEN $2 AND credit_balance_eur + $1::numeric > 0 THEN TRUE ELSE is_active END,
-           paused_reason   = CASE WHEN $2 AND credit_balance_eur + $1::numeric > 0 THEN NULL ELSE paused_reason END
-         WHERE id = $3 RETURNING *`,
-        [amount, wasOutOfCredit, id]
+        `UPDATE vendors SET credit_balance_eur = credit_balance_eur + $1::numeric
+         WHERE id = $2 RETURNING *`,
+        [amount, id]
       );
+      let vendorAfter = updated.rows[0];
+      if (wasOutOfCredit && parseFloat(vendorAfter.credit_balance_eur) > 0) {
+        // Lifts the out-of-credit pause and restores the vendor's products.
+        await setVendorActive(client, id, true);
+        vendorAfter = (await client.query(`SELECT * FROM vendors WHERE id = $1`, [id])).rows[0];
+      }
       await client.query(
         `INSERT INTO vendor_credit_transactions (vendor_id, amount_eur, reason, created_by)
          VALUES ($1, $2, 'top_up', $3)`,
@@ -85,7 +89,7 @@ export async function POST(request, { params }) {
       );
 
       await client.query("COMMIT");
-      return NextResponse.json(updated.rows[0]);
+      return NextResponse.json(vendorAfter);
     } catch (err) {
       await client.query("ROLLBACK");
       throw err;

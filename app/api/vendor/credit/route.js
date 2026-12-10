@@ -5,7 +5,7 @@ import { isDirect } from "@/lib/vendorSource";
 
 // GET /api/vendor/credit — prepaid credit balance + ledger for the logged-in vendor
 export async function GET() {
-  const { vendor, error } = await requireVendor();
+  const { vendor, error } = await requireVendor({ allowOutOfCredit: true });
   if (error) return error;
 
   try {

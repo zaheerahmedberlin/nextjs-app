@@ -58,7 +58,7 @@ export default function VendorDashboard() {
   async function fetchUploads() {
     try {
       const res = await fetch("/api/vendor/uploads");
-      if (res.status === 401) { router.push("/vendor/login"); return; }
+      if (res.status === 401 || res.status === 403) { router.push("/vendor/login"); return; }
       const data = await res.json();
       setUploads(data.uploads || []);
       if (data.vendor) setVendorInfo(data.vendor);
