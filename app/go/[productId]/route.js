@@ -25,7 +25,7 @@ export async function GET(request, { params }) {
 
   try {
     const result = await query(
-      `SELECT p.id, p.url, p.vendor_id, v.name AS vendor, v.source, v.billing_rate
+      `SELECT p.id, p.url, p.is_active AS product_active, p.vendor_id, v.name AS vendor, v.source, v.billing_rate, v.is_active AS vendor_active
        FROM products p
        LEFT JOIN vendors v ON v.id = p.vendor_id
        WHERE p.id = $1`,
@@ -33,6 +33,8 @@ export async function GET(request, { params }) {
     );
     const product = result.rows[0];
     if (!product || !product.url) return NextResponse.redirect(fallback);
+    // A deactivated vendor (or one of its products) gets no traffic at all.
+    if (!product.product_active || product.vendor_active === false) return NextResponse.redirect(fallback);
 
     const destination = buildAffiliateUrl(product.url, product.vendor);
     const headers = { "Cache-Control": "no-store" };

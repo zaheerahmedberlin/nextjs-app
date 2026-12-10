@@ -1992,11 +1992,16 @@ def import_vendor(cur, vendor_id, vendor_name, feed_url):
             cur.connection.commit()
 
     if to_insert:
+        # A deactivated vendor's new products start paused (and marked as
+        # paused by the vendor, so reactivating the vendor restores them).
+        cur.execute("SELECT is_active FROM vendors WHERE id = %s", (vendor_id,))
+        vrow = cur.fetchone()
+        vendor_active = True if vrow is None else bool(vrow[0])
         execute_values(cur, """
-            INSERT INTO products (title, description, image, price, url, vendor_id, category_id, ean, in_stock, is_active, search_vector)
+            INSERT INTO products (title, description, image, price, url, vendor_id, category_id, ean, in_stock, is_active, paused_by_vendor, search_vector)
             VALUES %s
         """, to_insert, template=(
-            "(%s,%s,%s,%s,%s,%s,%s,%s,true,true,"
+            "(%s,%s,%s,%s,%s,%s,%s,%s,true," + ("true,false" if vendor_active else "false,true") + ","
             "to_tsvector('german', unaccent(coalesce(%s,'')||' '||coalesce(%s,''))))"
         ), page_size=BATCH_SIZE)
         inserted = len(to_insert)

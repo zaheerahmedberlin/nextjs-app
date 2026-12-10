@@ -21,7 +21,7 @@ export async function GET(request, { params }) {
 
   try {
     const result = await query(
-      `SELECT c.tracking_url, c.vendor_id, v.source, v.billing_rate
+      `SELECT c.tracking_url, c.vendor_id, v.source, v.billing_rate, v.is_active AS vendor_active
        FROM coupons c
        JOIN vendors v ON v.id = c.vendor_id
        WHERE c.id = $1`,
@@ -29,6 +29,7 @@ export async function GET(request, { params }) {
     );
     const coupon = result.rows[0];
     if (!coupon || !coupon.tracking_url) return NextResponse.redirect(fallback);
+    if (coupon.vendor_active === false) return NextResponse.redirect(fallback); // deactivated vendor: no traffic
 
     const headers = { "Cache-Control": "no-store" };
 

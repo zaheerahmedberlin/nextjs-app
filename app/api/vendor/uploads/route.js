@@ -4,7 +4,7 @@ import { query } from "@/lib/db";
 
 // GET /api/vendor/uploads — upload history + vendor name for the logged-in vendor
 export async function GET() {
-  const { vendor, error } = await requireVendor();
+  const { vendor, error } = await requireVendor({ allowOutOfCredit: true });
   if (error) return error;
 
   const { rows: vendorRows } = await query(
