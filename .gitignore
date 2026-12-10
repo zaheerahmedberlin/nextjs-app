@@ -1,6 +1,9 @@
 node_modules/
 scripts/__pycache__/
 .next/
+.next-build/
+.next-prev/
+.deploy-package-lock.sha
 out/
 .env
 .env.local
