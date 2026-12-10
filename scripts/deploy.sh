@@ -22,6 +22,26 @@ wait_for_port() {
   return 1
 }
 
+# Swap a finished build (.next-build) in for the live one (.next) and restart.
+# The live .next is only touched here, for a couple of seconds, never during the
+# (long) build. If the restarted service does not come up, put the previous
+# build back. Usage: swap_in_build <systemd service> <port>
+swap_in_build() {
+  local service="$1" port="$2"
+  rm -rf .next-prev
+  if [ -d .next ]; then mv .next .next-prev; fi
+  mv .next-build .next
+  sudo systemctl restart "$service"
+  if ! wait_for_port "$port"; then
+    echo "deploy: new build did not come up on port $port -- rolling back to the previous build" >&2
+    rm -rf .next
+    if [ -d .next-prev ]; then mv .next-prev .next; fi
+    sudo systemctl restart "$service"
+    wait_for_port "$port" || true
+    return 1
+  fi
+}
+
 deploy_de() {
   # Confirmed live 2026-09-15/16: cancelling the GitHub Actions workflow
   # kills the local runner but NOT this remote SSH-invoked process, so a
@@ -80,19 +100,12 @@ deploy_de() {
   if [ -d .next/cache ]; then cp -a .next/cache .next-build/cache; fi
   NEXT_DIST_DIR=.next-build npm run build
 
-  # Swap + restart: a couple of seconds, instead of the length of the build.
-  rm -rf .next-prev
-  if [ -d .next ]; then mv .next .next-prev; fi
-  mv .next-build .next
-  sudo systemctl restart preisgucken-de.service
-  if ! wait_for_port 3000; then
-    echo "deploy-de: new build did not come up -- rolling back to the previous build" >&2
-    rm -rf .next
-    if [ -d .next-prev ]; then mv .next-prev .next; fi
-    sudo systemctl restart preisgucken-de.service
-    wait_for_port 3000 || true
+  if [ ! -f .next-build/BUILD_ID ]; then
+    echo "deploy-de: build did not produce .next-build/BUILD_ID -- not swapping, live site untouched" >&2
     exit 1
   fi
+  # Swap + restart: a couple of seconds, instead of the length of the build.
+  swap_in_build preisgucken-de.service 3000 || exit 1
   echo "deploy-de: OK ($(git rev-parse --short HEAD))"
 }
 
@@ -107,14 +120,34 @@ deploy_com() {
   fi
   cd /var/www/preisgucken-com
   git fetch origin
+  OLD_LOCK_HASH="$(cat .deploy-package-lock.sha 2>/dev/null || true)"
   git reset --hard origin/main
-  npm ci
+  # npm ci wipes node_modules under the running server; only when the lock
+  # file changed (see deploy_de).
+  NEW_LOCK_HASH="$(sha256sum package-lock.json | cut -d' ' -f1)"
+  if [ "$OLD_LOCK_HASH" != "$NEW_LOCK_HASH" ] || [ ! -d node_modules ]; then
+    npm ci
+    echo "$NEW_LOCK_HASH" > .deploy-package-lock.sha
+  else
+    echo "deploy-com: package-lock.json unchanged, skipping npm ci"
+  fi
   # No DB access needed at build time for this site (pure static content +
   # runtime API proxies to preisgucken.de) — confirmed by a clean build
   # with no env sourced.
-  npm run build
-  sudo systemctl restart preisgucken-com.service
-  wait_for_port 3001
+  #
+  # Build into a separate directory and swap it in (see deploy_de for why:
+  # building into the live .next breaks the running site's pages for the whole
+  # build). next.config.ts reads NEXT_DIST_DIR; a checkout whose config does
+  # not yet know it builds into .next in place, which is detected below.
+  rm -rf .next-build
+  NEXT_DIST_DIR=.next-build npm run build
+  if [ -f .next-build/BUILD_ID ]; then
+    swap_in_build preisgucken-com.service 3001 || exit 1
+  else
+    echo "deploy-com: config has no NEXT_DIST_DIR support yet -- built in place, restarting" >&2
+    sudo systemctl restart preisgucken-com.service
+    wait_for_port 3001
+  fi
   echo "deploy-com: OK ($(git rev-parse --short HEAD))"
 }
 
