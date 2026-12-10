@@ -74,6 +74,10 @@ deploy_de() {
   # until the restart -- and a cancelled/timed-out build left .next corrupted.
   # Now the live .next is not touched until the finished build is swapped in.
   rm -rf .next-build
+  # Keep the build cache (webpack / image cache) so the build is not slower
+  # than building in place was.
+  mkdir -p .next-build
+  if [ -d .next/cache ]; then cp -a .next/cache .next-build/cache; fi
   NEXT_DIST_DIR=.next-build npm run build
 
   # Swap + restart: a couple of seconds, instead of the length of the build.
