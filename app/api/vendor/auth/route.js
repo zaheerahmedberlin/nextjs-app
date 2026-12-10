@@ -20,8 +20,11 @@ export async function POST(request) {
     return NextResponse.json({ error: "E-Mail und Passwort erforderlich" }, { status: 400 });
   }
 
+  // An out-of-credit direct vendor is auto-paused (is_active = FALSE) but
+  // must still be able to log back in to see their balance and top up —
+  // only an admin-deactivated vendor (paused_reason stays NULL) is locked out.
   const { rows } = await query(
-    "SELECT id, name, email, password_hash FROM vendors WHERE email = $1 AND is_active = TRUE",
+    "SELECT id, name, email, password_hash FROM vendors WHERE email = $1 AND (is_active = TRUE OR paused_reason = 'out_of_credit')",
     [email.toLowerCase().trim()]
   );
 
