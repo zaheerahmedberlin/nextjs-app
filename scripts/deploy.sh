@@ -42,8 +42,19 @@ deploy_de() {
   fi
   cd /var/www/preisgucken-de
   git fetch origin
+  OLD_LOCK_HASH="$(cat .deploy-package-lock.sha 2>/dev/null || true)"
   git reset --hard origin/main
-  npm ci
+
+  # npm ci deletes node_modules and reinstalls it -- under the RUNNING server,
+  # which can crash lazy requires for a minute or two. Only needed when the
+  # lock file actually changed.
+  NEW_LOCK_HASH="$(sha256sum package-lock.json | cut -d' ' -f1)"
+  if [ "$OLD_LOCK_HASH" != "$NEW_LOCK_HASH" ] || [ ! -d node_modules ]; then
+    npm ci
+    echo "$NEW_LOCK_HASH" > .deploy-package-lock.sha
+  else
+    echo "deploy-de: package-lock.json unchanged, skipping npm ci"
+  fi
 
   # app/kategorie/[slug]/page.jsx queries the DB in generateStaticParams()
   # at build time (wrapped in try/catch -> falls back to zero pages on
@@ -56,9 +67,28 @@ deploy_de() {
   set +a
   rm -f "$ENV_TMP"
 
-  npm run build
+  # Build into a SEPARATE directory. Building straight into the live .next
+  # (the old way) deleted and rewrote the very script files the running site's
+  # pages point to for the whole 20+ minute build, so the static pages
+  # (impressum, datenschutz, agb, kontakt ...) were broken after every deploy
+  # until the restart -- and a cancelled/timed-out build left .next corrupted.
+  # Now the live .next is not touched until the finished build is swapped in.
+  rm -rf .next-build
+  NEXT_DIST_DIR=.next-build npm run build
+
+  # Swap + restart: a couple of seconds, instead of the length of the build.
+  rm -rf .next-prev
+  if [ -d .next ]; then mv .next .next-prev; fi
+  mv .next-build .next
   sudo systemctl restart preisgucken-de.service
-  wait_for_port 3000
+  if ! wait_for_port 3000; then
+    echo "deploy-de: new build did not come up -- rolling back to the previous build" >&2
+    rm -rf .next
+    if [ -d .next-prev ]; then mv .next-prev .next; fi
+    sudo systemctl restart preisgucken-de.service
+    wait_for_port 3000 || true
+    exit 1
+  fi
   echo "deploy-de: OK ($(git rev-parse --short HEAD))"
 }
 
