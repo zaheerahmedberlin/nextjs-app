@@ -2432,6 +2432,10 @@ with conn.cursor() as cur:
     export SYNC_APPLY=1
     exec ./scripts/.venv/bin/python3 scripts/sync_vendor_pauses.py
     ;;
+  seo-comparison-report)
+    # Read-only: how many product pages show a real multi-shop comparison.
+    exec ./scripts/.venv/bin/python3 scripts/seo_comparison_report.py
+    ;;
   feed-urls-report)
     # Read-only: stored feed id/format per feed vendor (key never printed).
     exec ./scripts/.venv/bin/python3 scripts/feed_urls_report.py

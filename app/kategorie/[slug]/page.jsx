@@ -81,6 +81,18 @@ export async function generateMetadata({ params }) {
     );
     const count = parseInt(countRes.rows[0].cnt) || 0;
 
+    // Real numbers for the snippet: lowest sensible price (same 1 EUR floor as the
+    // grid, so a 0,02 EUR washer never becomes "ab 0,02 EUR") and how many shops
+    // sell in this category.
+    const statsRes = await query(
+      `SELECT MIN(price) FILTER (WHERE price >= 1) AS min_price, COUNT(DISTINCT vendor_id)::int AS shops
+       FROM products WHERE category_id = ANY($1) AND is_active = TRUE AND in_stock = TRUE`,
+      [catIds]
+    );
+    const minPrice = statsRes.rows[0].min_price != null ? parseFloat(statsRes.rows[0].min_price) : null;
+    const shops = statsRes.rows[0].shops || 0;
+    const eur = (n) => new Intl.NumberFormat("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
+
     // Shorter than the old "{name} Preisvergleich – Günstige {name} kaufen" (which
     // repeated the category name twice and pushed the title tag past 100 chars
     // once the root layout's " | Preisgucken – Preisvergleich" suffix was added,
@@ -107,10 +119,31 @@ export async function generateMetadata({ params }) {
       ? `${countText} für ${name} im ${parentName}-Preisvergleich. Bei Preisgucken.de günstige Preise für ${name} vergleichen.`
       : null;
     const withoutParent = `${countText} für ${name} im Preisvergleich. Bei Preisgucken.de günstige Preise für ${name} vergleichen.`;
-    const metaDescription = withParent && withParent.length <= 155 ? withParent : withoutParent;
+    const fallbackDescription = withParent && withParent.length <= 155 ? withParent : withoutParent;
+    // Unique, number-led snippet (price + shops) when we have real data; first
+    // variant that fits Google's ~155 characters wins, else the old pattern.
+    const priced =
+      minPrice != null && shops > 0
+        ? [
+            `${countText} für ${name} ab ${eur(minPrice)} € von ${shops} ${shops === 1 ? "Shop" : "Shops"}. Preise vergleichen und den günstigsten Anbieter finden – täglich aktualisiert.`,
+            `${countText} für ${name} ab ${eur(minPrice)} €. Preise von ${shops} ${shops === 1 ? "Shop" : "Shops"} vergleichen – täglich aktualisiert.`,
+            `${name} ab ${eur(minPrice)} €: ${countText}, Preise von ${shops} ${shops === 1 ? "Shop" : "Shops"} im Vergleich.`,
+          ].find((t) => t.length <= 155)
+        : null;
+    const metaDescription = priced || fallbackDescription;
+
+    // Title: keep the long suffix only where the whole title fits Google's ~60
+    // characters (86 of 211 category titles were being cut off); otherwise a
+    // shorter suffix, then the bare name. "absolute" bypasses the layout template.
+    const pageTitle = [
+      `${name} günstig kaufen | Preisgucken – Preisvergleich`,
+      `${name} günstig kaufen | Preisgucken`,
+      `${name} Preisvergleich | Preisgucken`,
+      `${name} | Preisgucken`,
+    ].find((t) => t.length <= 60) || `${name} | Preisgucken`;
 
     return {
-      title: `${name} günstig kaufen`,
+      title: { absolute: pageTitle },
       description: metaDescription,
       alternates: { canonical: `${BASE_URL}/kategorie/${slug}` },
       // openGraph/twitter objects fully replace (not merge with) the root

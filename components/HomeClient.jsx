@@ -621,10 +621,18 @@ export default function HomeClient({ initialProducts = [], initialMaxPrice = 100
           </div>
 
           <main className="col-12 col-md-9 col-lg-10" role="main">
-            <h1 className="visually-hidden">
+            {/* Exactly one h1 per state: the hero (HeroSection) renders the page's h1 in the
+                default view; in the compact search/filter view the hero is hidden, so this
+                heading is the h1 there and a plain h2 otherwise (it used to be a second h1). */}
+            {(() => {
+              const Heading = compactHeader ? "h1" : "h2";
+              return (
+            <Heading className="visually-hidden">
               Preisvergleich Deutschland – Günstige Preise für{" "}
               {selectedCategories.length > 0 ? selectedCategories.map((s) => slugToName(categories, s) ?? s).join(", ") : "alle Produkte"}
-            </h1>
+            </Heading>
+              );
+            })()}
 
             <button
               type="button"
