@@ -712,6 +712,8 @@ def guess_aliva_category(_merchant_category, title=None):
             return cid
     return 41  # Gesundheit & Pflege (parent) -- stays broadly correct instead of falling through to unrelated categories
 
+AUTOFULL_ACCESSORY_SUBSTRINGS = ("battery", "akku", "replacement", "armrest", "cushion", "castor", "caster", "chair mat", "cover for", "remote")
+
 def guess_autofull_category(_merchant_category, title=None):
     # Autofull EU — never had an override at all (flagged as a known gap
     # in an earlier read-only check, never actually fixed). Gaming
@@ -722,6 +724,13 @@ def guess_autofull_category(_merchant_category, title=None):
     t = (title or '').lower()
     if 'desk' in t:
         return 26  # Schreibtische
+    # Accessories/spare parts are not chairs (found 2026-12-10: the 79 EUR
+    # "Extra Power Battery for M6 Ultra + 2.0" was listed among the chairs).
+    # Same convention as Dowinx: non-chair items go to Sonstiges. Phrases are
+    # narrow on purpose, and anything titled as a chair stays a chair -- a bare
+    # keyword once excluded genuine Dowinx chairs that merely mention a feature.
+    if 'chair' not in t and any(k in t for k in AUTOFULL_ACCESSORY_SUBSTRINGS):
+        return 9  # Sonstiges
     return 17  # Sessel
 
 # Sportspar DE — never had a durable override. A one-off SQL fix on
