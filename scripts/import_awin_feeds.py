@@ -729,6 +729,8 @@ def guess_autofull_category(_merchant_category, title=None):
     # Same convention as Dowinx: non-chair items go to Sonstiges. Phrases are
     # narrow on purpose, and anything titled as a chair stays a chair -- a bare
     # keyword once excluded genuine Dowinx chairs that merely mention a feature.
+    if any(k in t for k in ('chair mat', 'chair castor', 'chair caster')):
+        return 9  # Sonstiges (titles that contain the word 'chair' but are not one)
     if 'chair' not in t and any(k in t for k in AUTOFULL_ACCESSORY_SUBSTRINGS):
         return 9  # Sonstiges
     return 17  # Sessel
