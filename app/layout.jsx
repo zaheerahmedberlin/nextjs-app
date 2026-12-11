@@ -260,12 +260,16 @@ export default function RootLayout({ children }) {
             same dashboard as actual production visitors, with no way to
             separate the two after the fact. NODE_ENV is 'production' for
             any `next build`/`next start`, and 'development' for `next dev` —
-            no extra config needed, this is set automatically either way. */}
+            no extra config needed, this is set automatically either way.
+            data-domains: only our own hostname is recorded, so a copy or proxy of
+            the pages on another domain (found 2026-12-11: baerching.de) can never
+            show up in the dashboard. */}
         {process.env.NODE_ENV === "production" && (
           <script
             defer
             src="https://cloud.umami.is/script.js"
             data-website-id="e80ba141-242e-449b-b91b-59253aa91c96"
+            data-domains="www.preisgucken.de"
           />
         )}
       </head>
