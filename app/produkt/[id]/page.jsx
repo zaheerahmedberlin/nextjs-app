@@ -7,6 +7,7 @@ import PriceDisplay from "@/components/PriceDisplay";
 import PriceHistoryChart from "@/components/PriceHistoryChart";
 import OtherOffers from "@/components/OtherOffers";
 import { getOtherOffers } from "@/lib/offers";
+import { getIndexingDecision } from "@/lib/seoIndexing";
 import PriceAlarmFormClient from "@/components/PriceAlarmFormClient";
 import { buildAffiliateUrl } from "@/lib/affiliate";
 import { isDirect } from "@/lib/vendorSource";
@@ -52,6 +53,26 @@ export async function generateMetadata({ params }) {
     if (!result.rows.length) return {};
     const p = result.rows[0];
     const price = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(p.price);
+
+    // A real multi-shop comparison is worth indexing (one canonical page per
+    // product, see lib/seoIndexing.js); everything else stays noindex as before.
+    let decision = { index: false, canonicalId: id };
+    try { decision = await getIndexingDecision(id); } catch (e) { console.error("indexing decision failed", e.message); }
+    if (decision.index) {
+      const eur = (n) => new Intl.NumberFormat("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
+      const tail = ` ab ${eur(decision.lo)} € | Preisgucken`;
+      const maxT = 60 - tail.length;
+      const t = p.title.length > maxT ? p.title.slice(0, maxT - 1).replace(/\s+\S*$/, "") + "…" : p.title;
+      const priceRange = decision.hi > decision.lo * 1.005 ? `ab ${eur(decision.lo)} € bis ${eur(decision.hi)} €` : `${eur(decision.lo)} €`;
+      const desc = `${p.title} im Preisvergleich: ${priceRange} bei ${decision.shops} Shops. Preisverlauf und Preisalarm kostenlos.`;
+      return {
+        title: { absolute: `${t}${tail}` },
+        description: desc.length <= 155 ? desc : `${p.title.slice(0, 80).replace(/\s+\S*$/, "")}…: ${priceRange} bei ${decision.shops} Shops im Preisvergleich.`,
+        alternates: { canonical: `https://www.preisgucken.de/produkt/${decision.canonicalId}` },
+        openGraph: { images: p.image ? [p.image] : [] },
+        robots: { index: true, follow: true },
+      };
+    }
     return {
       // Root layout's title template already appends " | Preisgucken –
       // Preisvergleich" — don't repeat the brand name here too (was

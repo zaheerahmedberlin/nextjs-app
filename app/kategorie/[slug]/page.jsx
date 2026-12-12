@@ -123,7 +123,13 @@ export async function generateMetadata({ params }) {
     // Unique, number-led snippet (price + shops) when we have real data; first
     // variant that fits Google's ~155 characters wins, else the old pattern.
     const priced =
-      minPrice != null && shops > 0
+      minPrice != null && shops === 1
+        ? // One shop only: no "compare" promise we cannot keep.
+          [
+            `${countText} für ${name} ab ${eur(minPrice)} € – aktuelle Preise im Preisvergleich, täglich aktualisiert.`,
+            `${name} ab ${eur(minPrice)} €: ${countText} im Preisvergleich.`,
+          ].find((t) => t.length <= 155)
+        : minPrice != null && shops > 1
         ? [
             `${countText} für ${name} ab ${eur(minPrice)} € von ${shops} ${shops === 1 ? "Shop" : "Shops"}. Preise vergleichen und den günstigsten Anbieter finden – täglich aktualisiert.`,
             `${countText} für ${name} ab ${eur(minPrice)} €. Preise von ${shops} ${shops === 1 ? "Shop" : "Shops"} vergleichen – täglich aktualisiert.`,
