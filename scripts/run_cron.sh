@@ -2432,6 +2432,10 @@ with conn.cursor() as cur:
     export SYNC_APPLY=1
     exec ./scripts/.venv/bin/python3 scripts/sync_vendor_pauses.py
     ;;
+  seo-indexing-check)
+    # Read-only: how many canonical product pages the sitemap will list, with examples.
+    exec ./scripts/.venv/bin/python3 scripts/seo_indexing_check.py
+    ;;
   seo-comparison-report)
     # Read-only: how many product pages show a real multi-shop comparison.
     exec ./scripts/.venv/bin/python3 scripts/seo_comparison_report.py

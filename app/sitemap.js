@@ -13,6 +13,7 @@
 // route) are gone; robots.js now points only at /sitemap.xml.
 import { query } from "@/lib/db";
 import { buildCategoryTree } from "@/lib/categoryTree";
+import { COMPARABLE_WHERE, MIN_SHOPS, MAX_PRICE_RATIO } from "@/lib/seoIndexing";
 
 const BASE_URL = "https://www.preisgucken.de";
 
@@ -74,5 +75,30 @@ export default async function sitemap() {
     priority:        0.8,
   }));
 
-  return [...staticPages, ...categoryPages];
+  // Product pages with a real multi-shop comparison: one canonical page per
+  // product (lowest id of the EAN group), see lib/seoIndexing.js. Capped well
+  // below the 50,000-URL file limit. A failure here must not cost the category
+  // URLs, so it falls back to none.
+  let productPages = [];
+  try {
+    const prodRes = await query(
+      `SELECT min(p.id) AS id, max(p.updated_at) AS last_updated
+       FROM products p JOIN vendors v ON v.id = p.vendor_id
+       WHERE ${COMPARABLE_WHERE}
+       GROUP BY p.ean
+       HAVING count(DISTINCT p.vendor_id) >= ${MIN_SHOPS} AND max(p.price) <= min(p.price) * ${MAX_PRICE_RATIO}
+       ORDER BY max(p.updated_at) DESC
+       LIMIT 45000`
+    );
+    productPages = prodRes.rows.map((r) => ({
+      url:             `${BASE_URL}/produkt/${r.id}`,
+      lastModified:    r.last_updated ? new Date(r.last_updated) : new Date(),
+      changeFrequency: "daily",
+      priority:        0.5,
+    }));
+  } catch (e) {
+    console.error("sitemap: product comparison pages skipped:", e.message);
+  }
+
+  return [...staticPages, ...categoryPages, ...productPages];
 }
