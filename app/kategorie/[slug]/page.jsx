@@ -2,6 +2,7 @@
 // Server-rendered category landing page — fully indexable by Google
 import { getCategoryTopProducts } from "@/lib/categoryTopProducts";
 import { getRelatedCategories } from "@/lib/categoryCounts";
+import { getCategoryComparisons } from "@/lib/categoryComparisons";
 import { notFound } from "next/navigation";
 import { query } from "@/lib/db";
 import Navbar from "@/components/Navbar";
@@ -293,6 +294,10 @@ export default async function KategoriePage({ params }) {
   // except the sitemap). Only siblings that really list products.
   const { parent: parentCategory, siblings } = await getRelatedCategories(category.id);
   const guides = BLOG_GUIDES[slug] ?? [];
+  // Never blocks the page: a failure just means no comparison block.
+  let comparisons = [];
+  try { comparisons = await getCategoryComparisons(catIds); } catch (e) { console.error("category comparisons failed", e.message); }
+  const eurFmt = (n) => new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(n);
 
   // BreadcrumbList schema
   const breadcrumbSchema = {
@@ -409,6 +414,27 @@ export default async function KategoriePage({ params }) {
           { label: "Damen", slug: "jacken-maentel" },
         ] : []}
       />
+
+      {comparisons.length > 0 && (
+        <div className="container mt-5">
+          <section>
+            <h2 className="h5 fw-bold">Aktuelle Preisvergleiche: {category.name} bei mehreren Shops</h2>
+            <p className="text-muted small">
+              Diese Produkte bieten mehrere Händler an – so viel Unterschied zwischen dem günstigsten und dem teuersten Angebot gibt es aktuell.
+            </p>
+            <ul className="list-unstyled mb-0">
+              {comparisons.map((c) => (
+                <li key={c.id} className="mb-2">
+                  <a href={`/produkt/${c.id}`}>{c.title}</a>
+                  <span className="text-muted small">
+                    {" "}– ab {eurFmt(c.lo)}{c.hi > c.lo * 1.005 ? ` bis ${eurFmt(c.hi)}` : ""} bei {c.shops} Shops
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+      )}
 
       {(guides.length > 0 || siblings.length > 0) && (
         <div className="container mt-5">
